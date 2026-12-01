@@ -1,0 +1,74 @@
+
+# Atomic Bomberman Rust Remake — Phased Execution Prompts
+
+Use these prompts sequentially. Complete and test each phase before moving to the next.
+
+---
+
+## Phase 1: Core Grid, Corner-Clipping & Chain-Reaction Prototype
+
+**Command:** *"Read `INIT.md`, `ARCHITECTURE.md`, `GAME_RULES.md`, and `Cargo.toml`. Execute **Phase 1**:"*
+
+- Initialize a Bevy `0.20.1` 2D project with a `17x13` total grid (`15x11` playable interior surrounded by 1-tile `HardBlock` outer walls, `64x64 px` tiles) and a centered orthographic camera.
+- Generate a classic arena layout with interior `HardBlock` pillars on even coordinates, spawn-protected L-shaped corners, and ~70% `SoftBlock` fill.
+- Implement player movement inside `FixedUpdate` (60Hz) using the `44x44 px` hitbox, `4.5` tiles/sec base speed, and smooth `<= 22 px` corner-clipping lane nudging defined in `GAME_RULES.md`.
+- Implement bomb placement (`Space`), bomb passability until the player exits the tile, `2.0s` fuse timers, `0.45s` cross-shaped flame propagation (blocked by `HardBlock`, stopping after destroying `SoftBlock`), and `0.05s` chain-reaction triggers when flames hit other bombs.
+- Implement player death when touching active flames and round reset (`R` key).
+- Use colored `Sprite::from_color` primitives for now so movement feel can be tested immediately.
+- Run `cargo check` and fix all warnings before finishing.
+
+---
+
+## Phase 2: `.SCH` Scheme Loader & Artcraft MCP Sprite Integration
+
+**Command:** *"Read `INIT.md`, `SCH_PARSER_SPEC.md`, `assets/maps/classic.sch`, and `assets/sprites/MANIFEST.md`. Execute **Phase 2**:"*
+
+- **`.SCH` Scheme Loader (`src/gameplay/scheme.rs`):** Implement `SchemeData::from_str` per `SCH_PARSER_SPEC.md`. Load `assets/maps/classic.sch` at startup to build the `17x13` grid, apply `-B` soft-block density, enforce `-S` spawn protection for players `0..9`, and store `-P` power-up weights.
+- **Artcraft MCP Asset Generation:** Use the connected Artcraft MCP servers to generate the 4 PNG sprite sheets defined in `assets/sprites/MANIFEST.md` (`arena_classic.png`, `bomber_base.png`, `fx_sheet.png`, `items_sheet.png`) at exact grid dimensions with transparent backgrounds. (If Artcraft outputs individual frames, stitch them cleanly to exact `64x64` / `48x48` grid boundaries.)
+- **Bevy Atlas Rendering:** Replace Phase 1's colored rectangles with Bevy `Sprite` + `TextureAtlas` components, adding animation systems for player idle/4-dir walk/death frames, pulsing bombs, and rotated explosion beams/end-caps.
+- Run `cargo check` and verify `classic.sch` renders cleanly.
+
+---
+
+## Phase 3: Power-Ups, Bomb Physics & Skull Diseases
+
+**Command:** *"Read `INIT.md`, `GAME_RULES.md`, and `SCH_PARSER_SPEC.md`. Execute **Phase 3**:"*
+
+- **Item Drops (`src/gameplay/items.rs`):** Roll a `35%` item drop chance when a `SoftBlock` is destroyed using weighted `-P` probabilities from `SchemeData`. Render with `items_sheet.png`. Give newly spawned items a `0.45s` grace period so the explosion that broke their block doesn't destroy them.
+- **All 11 Power-Ups (`GAME_RULES.md` Section 4):**
+  - Stackables: **Extra Bomb** (`+1` up to `10`), **Extended Flame** (`+1` up to `10`), **Golden Boy** (flame = `10`), **Skate** (`+0.75` tiles/s up to `9.0`).
+  - Bomb Physics States (`Stationary`, `Sliding`, `Airborne`, `Carried`):
+    - **Kick:** Walking into a stationary bomb slides it at `8.0` tiles/s; `Action` stops it.
+    - **Punch:** Pressing `Action` facing an adjacent bomb launches it `3` tiles forward (`Airborne`, bouncing `+1` tile over occupied tiles).
+    - **Blue Hand (Grab):** Pressing `Action` while standing on a bomb picks it up (`Carried`, pausing fuse); pressing `Action` again throws it `4` tiles (`Airborne`).
+    - **Jelly:** Sliding/Airborne bombs placed by a Jelly player bounce/deflect off obstacles instead of stopping.
+    - **Spooge:** Double-tapping `Bomb` (or `Action` on a bomb) places all remaining bombs in a line ahead.
+    - **Trigger:** Bombs wait until `Action` detonates the oldest bomb (overrides Jelly/Spooge).
+    - **Random (`?`):** Grants a random power-up or disease.
+- **Skull & Super Bad Diseases (`GAME_RULES.md` Section 5):** Implement `12.0s` curses (`1` for Skull, up to `3` for Super Bad Disease): **Poops**, **Constipation**, **Hyper-Speed** (`11.0` tiles/s), **Sloth** (`2.0` tiles/s), **Reverse Controls**, **Short Fuse** (`1.0s`), and **Short Flame** (`1` tile, ignored with Golden Boy). Implement player-to-player **contagion** on overlap and curing on standard power-up pickup.
+- **Local Testing:** Add a 2nd local keyboard player (WASD + Left Shift vs Arrows + Space/Enter) and basic AI bots to test chaotic interactions locally.
+- Run `cargo check` and fix all warnings.
+
+---
+
+## Phase 4: 10-Player Online Multiplayer (`bevy_renet` + `postcard`)
+
+**Command:** *"Read `INIT.md`, `ARCHITECTURE.md`, and `Cargo.toml`. Execute **Phase 4**:"*
+
+- Add CLI argument parsing (`--server [port]`, `--client <ip:port>`, or default local/host mode) in `src/main.rs`.
+- Define `ClientInput` and `ServerMessage` protocol enums in `src/shared.rs`, serialized with `postcard::to_allocvec` and `postcard::from_bytes`.
+- **Authoritative Server (`src/network/server.rs`):** Run the 60Hz `FixedUpdate` simulation using `bevy_renet` (`renet` `2.0.1` + `renet_netcode` `2.0.1`) supporting up to **10 connected players** (`player_id` `0..9`, tinted with 10 distinct colors). Broadcast compact snapshots on `DefaultChannel::Unreliable` and discrete events (bomb placed, block destroyed, item spawned/picked up, explosion, player died) on `DefaultChannel::ReliableOrdered`.
+- **Client (`src/network/client.rs`):** Send local movement/bomb/action inputs each tick, interpolate remote player positions smoothly, and trigger local sprite animations and particle effects from server events.
+- Run `cargo check` and verify a server + multiple client windows connect and play together over localhost (`127.0.0.1`).
+
+---
+
+## Phase 5: 10-Player Lobby UI, Sudden Death & Audio Polish
+
+**Command:** *"Read `INIT.md`, `ARCHITECTURE.md`, and `GAME_RULES.md`. Execute **Phase 5**:"*
+
+- **Main Menu & 10-Player Lobby:** Build a clean Bevy UI screen to Host a game, Join by IP:Port, select a `.SCH` map from `assets/maps/`, view connected players (`1..10`) with their Bomber color previews, toggle match rules (round timer, Sudden Death toggle), and ready up.
+- **Sudden Death (Hurry Up):** At `60s` remaining in a round, drop `HardBlock` walls in an inward spiral from the outer border every `0.4s`, crushing players/bombs/items in those tiles.
+- **Round Loop & Win/Draw Screen:** Track round wins across a best-of-N match, detect the `0.15s` simultaneous-death Draw window, display a scoreboard overlay, and reset cleanly for the next round.
+- **Audio & Juice:** Add sound effects (bomb drop, fuse hiss, explosion boom, power-up chime, disease cough, kick/punch thud, death scream) and subtle camera shake on multi-bomb chain explosions.
+- Run `cargo check` and `cargo build --release` to verify a clean final build.

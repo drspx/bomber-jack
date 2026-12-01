@@ -1,0 +1,65 @@
+
+# Atomic Bomberman — Exact Gameplay Rules & Mechanics Spec
+
+## 1. Arena & Grid Rules
+
+- **Playable Inner Grid:** `15 columns x 11 rows` (resulting in `17 columns x 13 rows` total when including the 1-tile outer border walls).
+- **Layout Pattern:** Outer border is all Solid Pillars (`HardBlock`). Interior even coordinates `(2,2), (4,2)...` are Solid Pillars.
+- **Spawn Protection:** The 3 tiles forming an L-shape around every player spawn point (`0..9`) MUST remain empty floor at match start so players cannot trap themselves on frame 1.
+- **Soft Blocks:** Randomly fill ~70% of remaining non-protected floor tiles (or load exact layouts from `.SCH` scheme files).
+
+## 2. Movement & Collision ("Game Feel")
+
+- **Tile Size:** `64.0 x 64.0` pixels.
+- **Base Speed:** `4.5` tiles/second (`288 px/s`). Each Skate power-up adds `+0.75` tiles/second (capped at `9.0` tiles/second). *Note: Tunable in `shared.rs` to match original 1997 PC speed.*
+- **Hitbox:** Player collision box is smaller than a full tile (`44x44 px` inside a `64x64 px` grid) to prevent snagging.
+- **Corner-Clipping:** If moving into a Solid Pillar or Bomb while offset by `<= 22 px` from the open lane center, slide the player smoothly into the open lane at full movement speed.
+- **Bomb Passability:** When a player drops a bomb on their current tile, they can walk out of that tile freely. Once they fully leave the tile, the bomb becomes solid to them.
+
+## 3. Bombs & Explosions
+
+- **Fuse Time:** `2.0` seconds from placement to detonation.
+- **Flame Duration:** `0.45` seconds active hitbox.
+- **Propagation:** Expands outward in 4 cardinal directions up to `flame_range` tiles:
+  - **Stops immediately** upon hitting a Solid Pillar (`HardBlock`).
+  - **Destroys and stops** upon hitting a Soft Block (`SoftBlock`) — does NOT pierce through to blocks behind it.
+  - **Destroys** uncollected power-ups lying on the floor (unless configured as indestructible in match rules).
+  - **Triggers** any other bomb hit by the flame after a `0.05s` chain-reaction delay.
+- **Sudden Death (Hurry Up):** At `60 seconds` remaining in a match, Solid Pillars drop from the sky in a spiral inward from the outer edges, crushing anything in their path.
+
+## 4. Power-Ups (Dropped from Destroyed Soft Blocks)
+
+When a Soft Block is destroyed, it has a `35%` chance to spawn an item based on weighted probabilities:
+
+1. **Extra Bomb (`+1` max active bombs):** Stackable up to `10`.
+2. **Extended Flame (`+1` tile explosion radius):** Stackable up to `10`.
+3. **Golden Boy (Full Fire):** Sets explosion radius to `10` immediately (overrides the *Short Flame* disease).
+4. **Skate (`+Speed`):** Increases movement speed up to max cap.
+5. **Kick:** Walking into a stationary bomb slides it across the grid at `8.0` tiles/sec until it hits a wall, block, player, or another bomb. Pressing `Action` stops a kicked bomb mid-slide.
+6. **Punch (Boxing Glove):** Pressing `Action` while facing an adjacent bomb punches it `3` tiles forward, bouncing over blocks/players until it lands on an empty floor tile (if landing tile is occupied, bounces `+1` tile further).
+7. **Blue Hand (Grab & Throw):** Pressing `Action` while standing on a bomb picks it up over the player's head (pausing its fuse); pressing `Action` again throws it `4` tiles forward, bouncing across obstacles until landing on an empty tile.
+8. **Jelly (Rubber Bomb):** Bombs placed by this player bounce unpredictably off walls, blocks, and players when kicked, punched, or thrown instead of stopping.
+9. **Spooge (Line Bomb):** Double-tapping `Bomb` (or pressing `Action` while standing on a bomb) deploys all remaining bombs in the player's inventory in a straight line in the direction they are facing.
+10. **Trigger (Remote Control):** Bombs do not explode on a timer; pressing `Action` detonates the oldest active bomb manually. *(Overrides Jelly/Spooge if picked up).*
+11. **Random (`?`):** Grants one random power-up or disease from the active pool upon pickup.
+
+## 5. Skull & Super Bad Diseases (Temporary Debuffs — Last `12.0` Seconds)
+
+- **Standard Skull (Disease):** Applies **1** random curse for `12.0` seconds.
+- **Super Bad Disease (Purple/Green Skull):** Applies up to **3** simultaneous curses for `12.0` seconds.
+- **Contagion:** Physical contact with another player passes active curses to them and resets the `12.0s` timer. Picking up a non-skull power-up cures active diseases.
+
+### Disease Effects
+
+- **Poops (Diarrhea):** Automatically drops bombs nonstop whenever standing on an empty tile (and triggers held bomb-button items like Spooge or Grab).
+- **Constipation:** Cannot drop any bombs.
+- **Hyper-Speed:** Locks movement speed to `11.0` tiles/sec (hard to control).
+- **Sloth:** Locks movement speed to `2.0` tiles/sec.
+- **Reverse Controls:** Up/Down and Left/Right inputs are inverted.
+- **Short Fuse:** Bombs detonate in `1.0` second instead of `2.0` seconds.
+- **Short Flame:** Locks explosion radius to `1` tile (ignored if player has *Golden Boy*).
+
+## 6. Win Conditions
+
+- Last Bomber standing wins the round.
+- If the last two players die within `0.15s` of each other, the round ends in a **Draw**.

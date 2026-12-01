@@ -1,0 +1,1 @@
+"1997 pre-rendered 3D CGI game sprite aesthetic, chunky glossy plastic and clay textures, vibrant saturated colors, crisp studio rim lighting, subtle drop shadow, top-down 3/4 orthographic game view, transparent background, clean silhouette."
