@@ -13,7 +13,9 @@ use crate::shared::*;
 use bots::Bot;
 use grid::Arena;
 use items::{Powerup, apply_powerup};
-use player::{Human, KEY_BINDINGS, PassableBombs, Player, PlayerInput, SimPos};
+use player::{
+    Human, KEY_BINDINGS, KeyBindings, PassableBombs, Player, PlayerInput, Remote, SimPos,
+};
 use scheme::SchemeData;
 use sprites::{ARENA_FLOOR, ARENA_HARD, ARENA_SOFT, BomberAnim, SpriteAssets};
 
@@ -21,13 +23,44 @@ use sprites::{ARENA_FLOOR, ARENA_HARD, ARENA_SOFT, BomberAnim, SpriteAssets};
 #[derive(Component)]
 pub struct RoundEntity;
 
-/// Shared-keyboard players (see `player::KEY_BINDINGS`), followed by AI bots.
-const LOCAL_PLAYERS: usize = 2;
-const BOT_PLAYERS: usize = 2;
+/// Who controls each player slot (index = player id). Applied on every round start.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum Seat {
+    Human(KeyBindings),
+    Bot,
+    Remote(u64),
+}
+
+#[derive(Resource)]
+pub struct Seats(pub Vec<Seat>);
+
+impl Default for Seats {
+    /// Local mode: the shared-keyboard players (see `player::KEY_BINDINGS`), then 2 bots.
+    fn default() -> Self {
+        Self(vec![
+            Seat::Human(KEY_BINDINGS[0]),
+            Seat::Human(KEY_BINDINGS[1]),
+            Seat::Bot,
+            Seat::Bot,
+        ])
+    }
+}
+
+/// Bumped on every round start; the server re-sends full state when it changes.
+#[derive(Resource, Default)]
+pub struct Round(pub u32);
+
+/// The authoritative fixed-tick simulation (local and server modes only).
+#[derive(SystemSet, Debug, Clone, PartialEq, Eq, Hash)]
+pub struct SimSet;
 
 const SCHEME_PATH: &str = "maps/classic.sch";
 
-pub struct GameplayPlugin;
+/// `authoritative: false` (network client) keeps rendering and animation but no simulation:
+/// the world is driven by `network::client` instead.
+pub struct GameplayPlugin {
+    pub authoritative: bool,
+}
 
 impl Plugin for GameplayPlugin {
     fn build(&self, app: &mut App) {
@@ -35,18 +68,24 @@ impl Plugin for GameplayPlugin {
             .insert_resource(load_scheme(SCHEME_PATH))
             .init_resource::<Arena>()
             .init_resource::<SpriteAssets>()
-            .add_systems(Startup, (setup_camera, start_round))
+            .init_resource::<Seats>()
+            .init_resource::<Round>()
+            .add_systems(Startup, setup_camera)
             .add_systems(
                 Update,
                 (
                     player::gather_input,
-                    reset_round_on_key,
                     player::sync_player_transforms,
                     sprites::animate_players,
                     sprites::animate_bombs,
                     sprites::animate_flames,
                 ),
-            )
+            );
+        if !self.authoritative {
+            return;
+        }
+        app.add_systems(Startup, start_round)
+            .add_systems(Update, reset_round_on_key)
             .add_systems(
                 FixedUpdate,
                 (
@@ -72,7 +111,8 @@ impl Plugin for GameplayPlugin {
                     )
                         .chain(),
                 )
-                    .chain(),
+                    .chain()
+                    .in_set(SimSet),
             );
     }
 }
@@ -113,14 +153,9 @@ fn load_scheme(path: &str) -> SchemeData {
     }
 }
 
-fn start_round(
-    mut commands: Commands,
-    mut arena: ResMut<Arena>,
-    scheme: Res<SchemeData>,
-    sprites: Res<SpriteAssets>,
-) {
-    *arena = Arena::from_scheme(&scheme, &mut rand::rng());
-
+/// Floor, pillar and soft-block sprites for the current arena (soft blocks are indexed for removal).
+pub fn spawn_arena(commands: &mut Commands, arena: &mut Arena, sprites: &SpriteAssets) {
+    arena.soft_entities.clear();
     for y in 0..GRID_HEIGHT {
         for x in 0..GRID_WIDTH {
             let cell = IVec2::new(x, y);
@@ -150,54 +185,90 @@ fn start_round(
             }
         }
     }
-
-    let mut rng = rand::rng();
-    for (id, spawn) in scheme
-        .world_spawns()
-        .into_iter()
-        .take(LOCAL_PLAYERS + BOT_PLAYERS)
-        .enumerate()
-    {
-        let mut player = Player::new(id);
-        for (kind, rule) in Powerup::ALL.into_iter().zip(&scheme.powerups) {
-            for _ in 0..rule.born_with {
-                apply_powerup(&mut player, kind, &scheme.powerups, &mut rng);
-            }
-        }
-        let pos = cell_to_world(spawn);
-        let mut e = commands.spawn((
-            RoundEntity,
-            player,
-            SimPos::new(pos),
-            PassableBombs::default(),
-            PlayerInput::default(),
-            BomberAnim::default(),
-            sprites.bomber(id),
-            Transform::from_translation(pos.extend(4.0)),
-        ));
-        match KEY_BINDINGS.get(id).filter(|_| id < LOCAL_PLAYERS) {
-            Some(&keys) => e.insert(Human {
-                keys,
-                held: Vec::new(),
-            }),
-            None => e.insert(Bot::default()),
-        };
-    }
 }
 
-fn reset_round_on_key(
+/// The rendered part of a player (shared by the simulation and network clients).
+pub fn spawn_player<'a>(
+    commands: &'a mut Commands,
+    sprites: &SpriteAssets,
+    player: Player,
+    pos: Vec2,
+) -> EntityCommands<'a> {
+    commands.spawn((
+        RoundEntity,
+        SimPos::new(pos),
+        BomberAnim::default(),
+        sprites.bomber(player.id),
+        Transform::from_translation(pos.extend(4.0)),
+        player,
+    ))
+}
+
+/// A simulated player at its scheme spawn, with born-with power-ups and its controller.
+pub fn spawn_seat(
+    commands: &mut Commands,
+    sprites: &SpriteAssets,
+    scheme: &SchemeData,
+    id: usize,
+    seat: Seat,
+) {
+    let Some(&spawn) = scheme.world_spawns().get(id) else {
+        warn!("Scheme has no spawn point for player {id}");
+        return;
+    };
+    let mut rng = rand::rng();
+    let mut player = Player::new(id);
+    for (kind, rule) in Powerup::ALL.into_iter().zip(&scheme.powerups) {
+        for _ in 0..rule.born_with {
+            apply_powerup(&mut player, kind, &scheme.powerups, &mut rng);
+        }
+    }
+    let mut e = spawn_player(commands, sprites, player, cell_to_world(spawn));
+    e.insert((PassableBombs::default(), PlayerInput::default()));
+    match seat {
+        Seat::Human(keys) => e.insert(Human {
+            keys,
+            held: Vec::new(),
+        }),
+        Seat::Bot => e.insert(Bot::default()),
+        Seat::Remote(client_id) => e.insert(Remote::new(client_id)),
+    };
+}
+
+fn start_round(
     mut commands: Commands,
-    keys: Res<ButtonInput<KeyCode>>,
-    round: Query<Entity, With<RoundEntity>>,
+    mut arena: ResMut<Arena>,
+    scheme: Res<SchemeData>,
+    sprites: Res<SpriteAssets>,
+    seats: Res<Seats>,
+    mut round: ResMut<Round>,
+) {
+    *arena = Arena::from_scheme(&scheme, &mut rand::rng());
+    spawn_arena(&mut commands, &mut arena, &sprites);
+    for (id, &seat) in seats.0.iter().enumerate() {
+        spawn_seat(&mut commands, &sprites, &scheme, id, seat);
+    }
+    round.0 += 1;
+}
+
+/// Despawn the current round and start a fresh one.
+pub fn restart_round(
+    mut commands: Commands,
+    round_entities: Query<Entity, With<RoundEntity>>,
     arena: ResMut<Arena>,
     scheme: Res<SchemeData>,
     sprites: Res<SpriteAssets>,
+    seats: Res<Seats>,
+    round: ResMut<Round>,
 ) {
-    if !keys.just_pressed(KeyCode::KeyR) {
-        return;
-    }
-    for e in &round {
+    for e in &round_entities {
         commands.entity(e).despawn();
     }
-    start_round(commands, arena, scheme, sprites);
+    start_round(commands, arena, scheme, sprites, seats, round);
+}
+
+fn reset_round_on_key(mut commands: Commands, keys: Res<ButtonInput<KeyCode>>) {
+    if keys.just_pressed(KeyCode::KeyR) {
+        commands.run_system_cached(restart_round);
+    }
 }

@@ -107,7 +107,7 @@ pub struct PlayerInput {
     pub action: bool,
 }
 
-#[derive(Clone, Copy)]
+#[derive(Clone, Copy, Debug, PartialEq)]
 pub struct KeyBindings {
     pub dirs: [(Dir, KeyCode); 4],
     pub bomb: KeyCode,
@@ -142,6 +142,33 @@ pub const KEY_BINDINGS: [KeyBindings; 2] = [
 pub struct Human {
     pub keys: KeyBindings,
     pub held: Vec<Dir>,
+}
+
+/// A player driven by a network client (server side). Remembers the client's last press counters.
+#[derive(Component)]
+pub struct Remote {
+    pub client_id: u64,
+    last: Option<(u8, u8)>,
+}
+
+impl Remote {
+    pub fn new(client_id: u64) -> Self {
+        Self {
+            client_id,
+            last: None,
+        }
+    }
+
+    /// Fold a received `ClientInput` into the player's intent. A changed press counter latches the
+    /// button; the first packet only syncs the counters (the client's count survives round resets).
+    pub fn apply(&mut self, msg: &ClientInput, input: &mut PlayerInput) {
+        input.dir = msg.dir;
+        if let Some((bomb, action)) = self.last {
+            input.bomb |= msg.bomb_presses != bomb;
+            input.action |= msg.action_presses != action;
+        }
+        self.last = Some((msg.bomb_presses, msg.action_presses));
+    }
 }
 
 pub fn gather_input(
@@ -351,6 +378,36 @@ mod tests {
         let (a, b) = (input(p1), input(p2));
         assert_eq!((a.dir, a.bomb, a.action), (Some(Dir::Left), true, false));
         assert_eq!((b.dir, b.bomb, b.action), (Some(Dir::Down), false, true));
+    }
+
+    #[test]
+    fn remote_input_latches_each_press_once() {
+        let mut remote = Remote::new(7);
+        let mut input = PlayerInput::default();
+        let msg = |dir, bomb_presses, action_presses| ClientInput {
+            dir,
+            bomb_presses,
+            action_presses,
+        };
+        // First packet only syncs counters, even if they're non-zero.
+        remote.apply(&msg(Some(Dir::Up), 5, 9), &mut input);
+        assert_eq!(
+            (input.dir, input.bomb, input.action),
+            (Some(Dir::Up), false, false)
+        );
+        // A press (with wrap-around) latches; duplicates of the same packet don't re-latch.
+        remote.apply(&msg(None, 6, 9), &mut input);
+        assert!(input.bomb && !input.action);
+        input.bomb = false;
+        remote.apply(&msg(None, 6, 9), &mut input);
+        assert!(!input.bomb);
+        remote.apply(&msg(Some(Dir::Left), 6, 10), &mut input);
+        assert_eq!((input.dir, input.action), (Some(Dir::Left), true));
+        let mut remote = Remote::new(7);
+        remote.apply(&msg(None, 255, 0), &mut input);
+        input.bomb = false;
+        remote.apply(&msg(None, 0, 0), &mut input);
+        assert!(input.bomb, "counter wrap is still a press");
     }
 
     #[test]

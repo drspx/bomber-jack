@@ -16,9 +16,9 @@ Welcome, AI Developer. Before writing any code, read the specification files in 
 
 ## Current Status & Handoff Notes
 
-- **Phase 1:** Done. **Phase 2:** Done with placeholder art; the FLUX.2 art pass is deferred (see `PROMPTS.md`). **Phase 3:** Done (see `PROMPTS.md` for interpretations and open items). **Phase 4:** Next.
+- **Phase 1:** Done. **Phase 2:** Done with placeholder art; the FLUX.2 art pass is deferred (see `PROMPTS.md`). **Phase 3:** Done (see `PROMPTS.md` for interpretations and open items). **Phase 4:** Done (see `PROMPTS.md`). **Phase 5:** Next.
 - **Code map:** `src/shared.rs` holds constants, `Tile`/`Dir` and `cell_to_world`/`world_to_cell`. `src/gameplay/` contains:
-  - `mod.rs`: plugin wiring, `load_scheme`, `start_round` (applies `-P` born-with), `LOCAL_PLAYERS` / `BOT_PLAYERS`.
+  - `mod.rs`: plugin wiring, `load_scheme`, `start_round` (applies `-P` born-with), `Seats` (`Human`/`Bot`/`Remote` per player slot), `Round`, `SimSet`. `GameplayPlugin { authoritative: false }` (client) only renders.
   - `scheme.rs`: `SchemeData`. `powerups[0..13]` already holds the `-P` weights and born-with/forbid flags.
   - `grid.rs`: `Arena::from_scheme`, explosions as `FlameCell`/`FlamePart`.
   - `player.rs`: `Player` stats and effective speed/range/fuse, per-entity `PlayerInput` (written by `Human` keyboard bindings in `Update` or by bots in `FixedUpdate`), movement.
@@ -26,8 +26,12 @@ Welcome, AI Developer. Before writing any code, read the specification files in 
   - `items.rs`: `Powerup` (ids = `-P` ids = `items_sheet.png` indices), `roll_drop`, `apply_powerup`, `Diseases` (timer, contagion).
   - `bots.rs`: BFS bots that flee blast zones, bomb crates/enemies when an escape exists, and collect items.
   - `sprites.rs`: `SpriteAssets` atlas handles (incl. the 48x48 `items_sheet.png`) plus the animation systems. Diseased players flash green.
+- **Network:** The protocol types (`ClientInput`, `ServerMessage`, `Snapshot`) and `encode`/`decode` are in `src/shared.rs`. `src/network/mod.rs` parses the CLI into `NetMode`.
+  - `server.rs`: seat claiming, maps `ClientInput` onto `Remote` → `PlayerInput` before `SimSet`, and diffs state into events after it.
+  - `client.rs`: mirrors the world from events, plus a snapshot jitter buffer.
+  - Net ids are the server's `Entity::to_bits()`.
 - **Simulation:** Runs in `FixedUpdate` at 60 Hz. Player transforms are interpolated in `Update` from `SimPos { prev, cur }`, and bomb transforms from `Bomb { prev, pos }`.
-- **Running:** Start the game with `cargo run`. The bare `target/debug` binary fails because of Bevy `dynamic_linking`.
+- **Running:** Start the game with `cargo run`. The bare `target/debug` binary fails because of Bevy `dynamic_linking`. Multiplayer: `cargo run -- --server [port]` and `cargo run -- --client 127.0.0.1:5000 [--autopilot]`.
 - **Checks:** Keep `cargo clippy --all-targets`, `cargo fmt --check` and `cargo test` clean.
 - **Sprite sheets:** Must be 8-bit RGBA (`magick ... -depth 8 PNG32:out.png`). 16-bit PNGs load as linear textures and look washed out.
 - **Flame rotation:** Bevy rotation is counter-clockwise, and the flame tip art points right.

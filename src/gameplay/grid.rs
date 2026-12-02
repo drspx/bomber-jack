@@ -89,7 +89,7 @@ pub fn spawn_protection(spawn: IVec2) -> [IVec2; 5] {
 }
 
 /// Which explosion sprite a flame cell shows.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub enum FlamePart {
     Center,
     /// Mid-beam cell travelling in this direction.

@@ -1,6 +1,7 @@
-//! Grid constants, tile enums and coordinate helpers shared by gameplay and (later) networking.
+//! Grid constants, tile enums, coordinate helpers and the network protocol.
 
 use bevy::prelude::*;
+use serde::{Deserialize, Serialize};
 
 pub const GRID_WIDTH: i32 = 17;
 pub const GRID_HEIGHT: i32 = 13;
@@ -43,7 +44,7 @@ pub const HYPER_SPEED_TILES: f32 = 11.0;
 pub const SLOTH_SPEED_TILES: f32 = 2.0;
 pub const SHORT_FUSE_SECS: f32 = 1.0;
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Default)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Default, Serialize, Deserialize)]
 pub enum Tile {
     #[default]
     Floor,
@@ -51,7 +52,7 @@ pub enum Tile {
     SoftBlock,
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
 pub enum Dir {
     Up,
     Down,
@@ -120,6 +121,125 @@ pub fn world_to_cell(pos: Vec2) -> IVec2 {
     )
 }
 
+// ---------------------------------------------------------------------------------------------
+// Network protocol (postcard over renet). Snapshots go on `DefaultChannel::Unreliable`, every
+// other `ServerMessage` on `DefaultChannel::ReliableOrdered`.
+// ---------------------------------------------------------------------------------------------
+
+pub const PROTOCOL_ID: u64 = 0xA70B_0004;
+pub const DEFAULT_PORT: u16 = 5000;
+
+pub type NetCell = [i8; 2];
+pub type NetPos = [f32; 2];
+
+pub fn to_net_cell(cell: IVec2) -> NetCell {
+    [cell.x as i8, cell.y as i8]
+}
+
+pub fn from_net_cell(cell: NetCell) -> IVec2 {
+    IVec2::new(cell[0].into(), cell[1].into())
+}
+
+/// Client -> server, sent every fixed tick on the unreliable channel. Buttons are press counters,
+/// so a lost packet delays a press instead of dropping it.
+#[derive(Serialize, Deserialize, Clone, Copy, Debug, Default, PartialEq)]
+pub struct ClientInput {
+    pub dir: Option<Dir>,
+    pub bomb_presses: u8,
+    pub action_presses: u8,
+}
+
+/// `BombMotion` without entity references.
+#[derive(Serialize, Deserialize, Clone, Copy, Debug, PartialEq)]
+pub enum NetMotion {
+    Stationary,
+    Sliding {
+        dir: Dir,
+    },
+    Airborne {
+        to: NetCell,
+        dir: Dir,
+        seg: f32,
+        left: u8,
+        done: u8,
+        total: u8,
+    },
+    Carried,
+}
+
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
+pub struct NetPlayer {
+    pub id: u8,
+    pub pos: NetPos,
+    pub facing: Dir,
+    pub alive: bool,
+    /// `Diseases` bit mask (drives the green flash).
+    pub diseases: u8,
+}
+
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
+pub struct NetBomb {
+    pub id: u64,
+    pub pos: NetPos,
+    pub fuse: f32,
+    pub age: f32,
+    pub motion: NetMotion,
+}
+
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
+pub struct BombSpawn {
+    pub id: u64,
+    pub owner: u8,
+    pub range: u8,
+    pub pos: NetPos,
+}
+
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
+pub struct NetItem {
+    pub id: u64,
+    pub cell: NetCell,
+    pub kind: u8,
+}
+
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
+pub struct Snapshot {
+    pub round: u32,
+    pub tick: u32,
+    pub players: Vec<NetPlayer>,
+    pub bombs: Vec<NetBomb>,
+}
+
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
+pub enum ServerMessage {
+    /// Sent once on connect: the player slot (`0..10`) this client controls.
+    Welcome {
+        slot: u8,
+    },
+    /// Full state: on every round start and to late joiners. `tiles` is row-major 17x13.
+    RoundStart {
+        round: u32,
+        tiles: Vec<Tile>,
+        items: Vec<NetItem>,
+        bombs: Vec<BombSpawn>,
+    },
+    BombPlaced(BombSpawn),
+    BombRemoved(u64),
+    Explosion(Vec<(NetCell, crate::gameplay::grid::FlamePart)>),
+    BlockDestroyed(NetCell),
+    ItemSpawned(NetItem),
+    ItemRemoved(u64),
+    PlayerDied(u8),
+    Snapshot(Snapshot),
+}
+
+pub fn encode<T: Serialize>(msg: &T) -> Vec<u8> {
+    postcard::to_allocvec(msg).expect("protocol types always serialize")
+}
+
+pub fn decode<'a, T: Deserialize<'a>>(bytes: &'a [u8]) -> Option<T> {
+    postcard::from_bytes(bytes).ok()
+}
+
 pub const PLAYER_COLORS: [Color; MAX_PLAYERS] = [
     Color::srgb(1.0, 1.0, 1.0),
     Color::srgb(0.15, 0.15, 0.15),
@@ -146,5 +266,73 @@ mod tests {
             }
         }
         assert_eq!(cell_to_world(IVec2::new(8, 6)), Vec2::ZERO);
+    }
+
+    #[test]
+    fn protocol_roundtrips_through_postcard() {
+        use crate::gameplay::grid::FlamePart;
+        let input = ClientInput {
+            dir: Some(Dir::Left),
+            bomb_presses: 255,
+            action_presses: 3,
+        };
+        assert_eq!(decode::<ClientInput>(&encode(&input)), Some(input));
+
+        let msgs = [
+            ServerMessage::Welcome { slot: 9 },
+            ServerMessage::RoundStart {
+                round: 2,
+                tiles: vec![Tile::HardBlock, Tile::SoftBlock, Tile::Floor],
+                items: vec![NetItem {
+                    id: u64::MAX,
+                    cell: [15, 11],
+                    kind: 12,
+                }],
+                bombs: vec![BombSpawn {
+                    id: 1,
+                    owner: 3,
+                    range: 10,
+                    pos: [-1.5, 64.0],
+                }],
+            },
+            ServerMessage::Explosion(vec![
+                ([3, 3], FlamePart::Center),
+                ([4, 3], FlamePart::Tip(Dir::Right)),
+            ]),
+            ServerMessage::Snapshot(Snapshot {
+                round: 1,
+                tick: 99,
+                players: vec![NetPlayer {
+                    id: 0,
+                    pos: [12.0, -7.5],
+                    facing: Dir::Up,
+                    alive: false,
+                    diseases: 0b101,
+                }],
+                bombs: vec![NetBomb {
+                    id: 42,
+                    pos: [0.0, 0.0],
+                    // Trigger bombs have an infinite fuse.
+                    fuse: f32::INFINITY,
+                    age: 0.5,
+                    motion: NetMotion::Airborne {
+                        to: [1, 2],
+                        dir: Dir::Down,
+                        seg: 0.25,
+                        left: 2,
+                        done: 1,
+                        total: 4,
+                    },
+                }],
+            }),
+        ];
+        for msg in msgs {
+            assert_eq!(decode::<ServerMessage>(&encode(&msg)), Some(msg));
+        }
+        assert_eq!(decode::<ServerMessage>(&[0xFF, 0xFF]), None);
+        assert_eq!(
+            from_net_cell(to_net_cell(IVec2::new(16, 12))),
+            IVec2::new(16, 12)
+        );
     }
 }

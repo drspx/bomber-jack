@@ -59,6 +59,24 @@ Use these prompts sequentially. Complete and test each phase before moving to th
 
 ## Phase 4: 10-Player Online Multiplayer (`bevy_renet` + `postcard`)
 
+> **Status: Done** (branch `phase-4-multiplayer`). Modes:
+> - `cargo run`: local mode, unchanged.
+> - `cargo run -- --server [port]`: authoritative server (default port 5000).
+> - `cargo run -- --client <ip[:port]> [--autopilot]`: client.
+>
+> **Interpretations:**
+> - The server window is a spectator with no local player, so all 10 slots can go to clients.
+> - The server starts with 4 bot seats. A joining client takes over the first bot seat, or adds a new seat up to 10. A disconnect hands the seat back to a bot.
+> - Clients send `ClientInput { dir, bomb_presses, action_presses }` on the unreliable channel. Button presses are wrapping counters, so a lost packet only delays a press.
+> - The server sends `Snapshot`s (players + bomb motion) on the unreliable channel. Everything else goes on ReliableOrdered: round start with the full tile/item/bomb state, bomb placed/removed, explosion, block destroyed, item spawned/removed, player died. Late joiners get the full round state.
+> - Clients keep a 3-snapshot jitter buffer and interpolate from it.
+> - `--autopilot` is a test aid: bot AI drives the client's input over the network.
+>
+> **Open items:**
+> - `shortcut:` there's no lobby or win screen yet. The server restarts the round 3 s after ≤1 player is left alive (Phase 5).
+> - There is no client-side prediction, so your own player lags by about 1–3 ticks plus the buffer.
+> - The autopilot sees default stats for mirrored players, so it plays worse than server bots.
+
 **Command:** *"Read `INIT.md`, `ARCHITECTURE.md`, and `Cargo.toml`. Execute **Phase 4**:"*
 
 - Add CLI argument parsing (`--server [port]`, `--client <ip:port>`, or default local/host mode) in `src/main.rs`.

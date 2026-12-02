@@ -101,6 +101,19 @@ impl Diseases {
         self.mask & d.bit() != 0
     }
 
+    /// Bit mask of active curses, for the network snapshot.
+    pub fn mask(&self) -> u8 {
+        self.mask
+    }
+
+    /// Mirror of a remote player's curses (clients only use it for the green flash).
+    pub fn from_mask(mask: u8) -> Self {
+        Self {
+            mask,
+            timer: DISEASE_SECS,
+        }
+    }
+
     pub fn is_sick(&self) -> bool {
         self.mask != 0
     }
@@ -230,17 +243,24 @@ pub struct Item {
     pub grace: f32,
 }
 
-pub fn spawn_item(commands: &mut Commands, sprites: &SpriteAssets, cell: IVec2, kind: Powerup) {
-    commands.spawn((
-        RoundEntity,
-        Item {
-            cell,
-            kind,
-            grace: ITEM_GRACE_SECS,
-        },
-        sprites.item(kind),
-        Transform::from_translation(cell_to_world(cell).extend(1.5)),
-    ));
+pub fn spawn_item(
+    commands: &mut Commands,
+    sprites: &SpriteAssets,
+    cell: IVec2,
+    kind: Powerup,
+) -> Entity {
+    commands
+        .spawn((
+            RoundEntity,
+            Item {
+                cell,
+                kind,
+                grace: ITEM_GRACE_SECS,
+            },
+            sprites.item(kind),
+            Transform::from_translation(cell_to_world(cell).extend(1.5)),
+        ))
+        .id()
 }
 
 /// Flames destroy items once their spawn grace period is over.

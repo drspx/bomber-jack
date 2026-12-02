@@ -5,7 +5,7 @@ use rand::Rng;
 use rand::seq::IndexedRandom;
 
 use super::RoundEntity;
-use super::grid::{Arena, propagate_explosion};
+use super::grid::{Arena, FlameCell, FlamePart, propagate_explosion};
 use super::items::{Disease, roll_drop, spawn_item};
 use super::player::{Dead, PassableBombs, Player, PlayerInput, SimPos, hitbox_cells};
 use super::scheme::SchemeData;
@@ -79,7 +79,22 @@ impl Bomb {
 #[derive(Component)]
 pub struct Flame {
     pub cell: IVec2,
+    pub part: FlamePart,
     pub remaining: f32,
+}
+
+pub fn spawn_flame(commands: &mut Commands, sprites: &SpriteAssets, flame: FlameCell) {
+    let (sprite, rotation) = sprites.flame(flame.part);
+    commands.spawn((
+        RoundEntity,
+        Flame {
+            cell: flame.cell,
+            part: flame.part,
+            remaining: FLAME_DURATION_SECS,
+        },
+        sprite,
+        Transform::from_translation(cell_to_world(flame.cell).extend(3.0)).with_rotation(rotation),
+    ));
 }
 
 /// Start a flight of `tiles` tiles from `from` toward `dir`.
@@ -418,18 +433,8 @@ pub fn detonate_bombs(
         };
         commands.entity(entity).despawn();
         let explosion = propagate_explosion(&arena, cell, bomb.range);
-        for flame in &explosion.cells {
-            let (sprite, rotation) = sprites.flame(flame.part);
-            commands.spawn((
-                RoundEntity,
-                Flame {
-                    cell: flame.cell,
-                    remaining: FLAME_DURATION_SECS,
-                },
-                sprite,
-                Transform::from_translation(cell_to_world(flame.cell).extend(3.0))
-                    .with_rotation(rotation),
-            ));
+        for &flame in &explosion.cells {
+            spawn_flame(&mut commands, &sprites, flame);
         }
         destroyed.extend(explosion.destroyed);
     }
