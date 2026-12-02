@@ -7,7 +7,7 @@ A fast-paced, 10-player online multiplayer party game inspired by *Atomic Bomber
 
 - **Priority:** Snappy "game feel" (corner-sliding, fast movement, chain reactions) and reliable 10-player online matches.
 - **Security Model:** Trusted host/server model. Anti-cheat packet hardening is NOT required; simplicity and stability take priority.
-- **Asset Pipeline:** Sprites and animations are generated via **Artcraft MCP servers** and loaded as PNG texture atlases + JSON metadata. Arenas support both procedural generation and original plain-text `.SCH` scheme files.
+- **Asset Pipeline:** Sprites and animations are generated locally (FLUX.2 via `mflux` on Apple Silicon, `rembg` for transparency, ImageMagick for stitching; see `assets/sprites/MANIFEST.md`) and loaded as fixed-grid PNG texture atlases. Arenas support both procedural generation and original plain-text `.SCH` scheme files.
 
 ## 2. Tech Stack
 
@@ -24,7 +24,7 @@ A fast-paced, 10-player online multiplayer party game inspired by *Atomic Bomber
 ├── ARCHITECTURE.md
 ├── GAME_RULES.md
 ├── assets/
-│   ├── sprites/        # Artcraft PNG sprite sheets + atlas JSONs
+│   ├── sprites/        # PNG sprite sheets (fixed grids, see MANIFEST.md)
 │   ├── maps/           # Plain-text .SCH arena scheme files
 │   └── audio/          # Sound effects & announcer voice lines
 └── src/
@@ -32,7 +32,9 @@ A fast-paced, 10-player online multiplayer party game inspired by *Atomic Bomber
     ├── shared.rs       # Network protocol structs, grid constants, tile/item enums
     ├── gameplay/
     │   ├── mod.rs
-    │   ├── grid.rs     # 17x13 arena grid (15x11 playable), .SCH parser, explosion propagation
+    │   ├── grid.rs     # 17x13 arena grid (15x11 playable) built from a scheme, explosion propagation
+    │   ├── scheme.rs   # .SCH parser (SchemeData: blocks, spawns, -B density, -P power-up rules)
+    │   ├── sprites.rs  # Texture-atlas handles & sprite animation systems
     │   ├── player.rs   # Movement, corner-clipping physics, player state
     │   ├── bomb.rs     # Bomb timers, chain reactions, kick/punch/grab/jelly/spooge/trigger
     │   └── items.rs    # Power-ups & Skull/Super Bad Disease state machine
@@ -40,6 +42,8 @@ A fast-paced, 10-player online multiplayer party game inspired by *Atomic Bomber
         ├── mod.rs
         ├── server.rs   # Authoritative 60Hz simulation & state broadcast (up to 10 clients)
         └── client.rs   # Input transmission & entity interpolation/rendering
+tools/
+└── sprites/            # Sprite-sheet generation scripts (placeholder_sprites.sh)
 ```
 
 ## 4. Core Gameplay Constants & Mechanics
@@ -51,9 +55,9 @@ A fast-paced, 10-player online multiplayer party game inspired by *Atomic Bomber
 
 ## 5. Phased Implementation Plan (Strict Order)
 
-- **Phase 1 (Current):** Local single-player/shared-keyboard prototype. Colored primitives (`Sprite::from_color`), `17x13` total (`15x11` playable) grid, smooth corner-clipping movement, bomb placement, destructible soft blocks, and chain-reaction explosions.
-- **Phase 2:** Artcraft MCP asset integration & `.SCH` map loader. Replace colored primitives with sprite sheets, directional walk cycles, pulsing bombs, and explosion animations. Parse plain-text `.SCH` map files from `assets/maps/`.
-- **Phase 3:** Full Power-Up & Disease system per `GAME_RULES.md`: Extra Bomb, Extended Flame, Golden Boy, Skate, Kick, Punch, Blue Hand (Grab), Jelly, Spooge, Trigger, Random (`?`), and Skull / Super Bad Diseases.
+- **Phase 1 (Done):** Local single-player/shared-keyboard prototype. Colored primitives (`Sprite::from_color`), `17x13` total (`15x11` playable) grid, smooth corner-clipping movement, bomb placement, destructible soft blocks, and chain-reaction explosions.
+- **Phase 2 (Done, placeholder art):** Local sprite-sheet generation & `.SCH` map loader. Replace colored primitives with sprite sheets, directional walk cycles, pulsing bombs, and explosion animations. Parse plain-text `.SCH` map files from `assets/maps/`. Sheets are currently procedural ImageMagick placeholders; the FLUX.2 art pass is deferred (see `assets/sprites/MANIFEST.md` §5).
+- **Phase 3 (Next):** Full Power-Up & Disease system per `GAME_RULES.md`: Extra Bomb, Extended Flame, Golden Boy, Skate, Kick, Punch, Blue Hand (Grab), Jelly, Spooge, Trigger, Random (`?`), and Skull / Super Bad Diseases.
 - **Phase 4:** 10-Player Multiplayer via `bevy_renet` + `postcard`. Run a headless or host server mode (`cargo run -- --server`) and client mode (`cargo run -- --client <IP>`). Sync player positions, bomb spawns, tile destructions, and item pickups.
 - **Phase 5:** Lobby UI (up to 10 players), match settings toggles, Sudden Death wall drops, win/draw screens, and sound effects.
 

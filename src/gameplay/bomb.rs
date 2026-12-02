@@ -5,6 +5,7 @@ use bevy::prelude::*;
 use super::RoundEntity;
 use super::grid::{Arena, propagate_explosion};
 use super::player::{Dead, LocalInput, PassableBombs, Player, SimPos, hitbox_cells};
+use super::sprites::SpriteAssets;
 use crate::shared::*;
 
 #[derive(Component)]
@@ -21,14 +22,11 @@ pub struct Flame {
     pub remaining: f32,
 }
 
-const BOMB_COLOR: Color = Color::srgb(0.08, 0.08, 0.12);
-const FLAME_CORE_COLOR: Color = Color::srgb(1.0, 0.95, 0.6);
-const FLAME_COLOR: Color = Color::srgb(1.0, 0.5, 0.1);
-
 pub fn place_bombs(
     mut commands: Commands,
     mut input: ResMut<LocalInput>,
     arena: Res<Arena>,
+    sprites: Res<SpriteAssets>,
     bombs: Query<&Bomb>,
     mut players: Query<(Entity, &Player, &SimPos, &mut PassableBombs, Has<Dead>)>,
 ) {
@@ -62,7 +60,7 @@ pub fn place_bombs(
                 range,
                 fuse: BOMB_FUSE_SECS,
             },
-            Sprite::from_color(BOMB_COLOR, Vec2::splat(48.0)),
+            sprites.bomb(),
             Transform::from_translation(cell_to_world(cell).extend(2.0)),
         ))
         .id();
@@ -93,6 +91,7 @@ pub fn tick_bombs(time: Res<Time>, mut bombs: Query<&mut Bomb>) {
 pub fn detonate_bombs(
     mut commands: Commands,
     mut arena: ResMut<Arena>,
+    sprites: Res<SpriteAssets>,
     bombs: Query<(Entity, &Bomb)>,
 ) {
     // Propagate every bomb against the same pre-explosion grid, then apply destruction.
@@ -103,20 +102,17 @@ pub fn detonate_bombs(
         }
         commands.entity(entity).despawn();
         let explosion = propagate_explosion(&arena, bomb.cell, bomb.range);
-        for &cell in &explosion.cells {
-            let color = if cell == bomb.cell {
-                FLAME_CORE_COLOR
-            } else {
-                FLAME_COLOR
-            };
+        for flame in &explosion.cells {
+            let (sprite, rotation) = sprites.flame(flame.part);
             commands.spawn((
                 RoundEntity,
                 Flame {
-                    cell,
+                    cell: flame.cell,
                     remaining: FLAME_DURATION_SECS,
                 },
-                Sprite::from_color(color, Vec2::splat(TILE_SIZE - 6.0)),
-                Transform::from_translation(cell_to_world(cell).extend(3.0)),
+                sprite,
+                Transform::from_translation(cell_to_world(flame.cell).extend(3.0))
+                    .with_rotation(rotation),
             ));
         }
         destroyed.extend(explosion.destroyed);
@@ -141,14 +137,5 @@ pub fn tick_flames(
         if flame.remaining <= 0.0 {
             commands.entity(entity).despawn();
         }
-    }
-}
-
-/// Cosmetic pulse that speeds up as the fuse burns down.
-pub fn pulse_bombs(time: Res<Time>, mut bombs: Query<(&Bomb, &mut Transform)>) {
-    for (bomb, mut tf) in &mut bombs {
-        let urgency = 1.0 + (BOMB_FUSE_SECS - bomb.fuse).max(0.0) * 3.0;
-        let s = 1.0 + 0.08 * (time.elapsed_secs() * 6.0 * urgency).sin();
-        tf.scale = Vec3::new(s, s, 1.0);
     }
 }

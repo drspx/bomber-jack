@@ -214,7 +214,7 @@ pub fn kill_players_in_flames(
             d.x < reach && d.y < reach
         });
         if hit {
-            commands.entity(entity).insert((Dead, Visibility::Hidden));
+            commands.entity(entity).insert(Dead);
         }
     }
 }

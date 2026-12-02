@@ -1,0 +1,210 @@
+//! Sprite-sheet handles, atlas indices (see `assets/sprites/MANIFEST.md`) and animation systems.
+
+use std::f32::consts::{FRAC_PI_2, PI};
+
+use bevy::prelude::*;
+
+use super::bomb::{Bomb, Flame};
+use super::grid::FlamePart;
+use super::player::{Dead, Player, SimPos};
+use crate::shared::*;
+
+const FRAME: u32 = 64;
+
+pub const ARENA_FLOOR: usize = 0;
+pub const ARENA_HARD: usize = 1;
+pub const ARENA_SOFT: usize = 2;
+
+const BOMBER_COLS: usize = 6;
+const BOMBER_IDLE_ROW: usize = 0;
+const BOMBER_DEATH_ROW: usize = 5;
+const BOMBER_DEATH_FRAMES: usize = 6;
+const WALK_FRAMES: usize = 4;
+
+const FX_COLS: usize = 4;
+const FX_BOMB_ROW: usize = 0;
+const FX_CENTER_ROW: usize = 1;
+const FX_BEAM_ROW: usize = 2;
+const FX_TIP_ROW: usize = 3;
+const FX_FRAMES: usize = 4;
+
+const IDLE_FPS: f32 = 5.0;
+const WALK_FPS: f32 = 10.0;
+const DEATH_FRAME_SECS: f32 = 0.12;
+
+#[derive(Resource)]
+pub struct SpriteAssets {
+    pub arena: Handle<Image>,
+    pub arena_layout: Handle<TextureAtlasLayout>,
+    pub bomber: Handle<Image>,
+    pub bomber_layout: Handle<TextureAtlasLayout>,
+    pub fx: Handle<Image>,
+    pub fx_layout: Handle<TextureAtlasLayout>,
+}
+
+impl FromWorld for SpriteAssets {
+    fn from_world(world: &mut World) -> Self {
+        let server = world.resource::<AssetServer>();
+        let (arena, bomber, fx) = (
+            server.load("sprites/arena_classic.png"),
+            server.load("sprites/bomber_base.png"),
+            server.load("sprites/fx_sheet.png"),
+        );
+        let mut layouts = world.resource_mut::<Assets<TextureAtlasLayout>>();
+        let mut grid = |cols, rows| {
+            layouts.add(TextureAtlasLayout::from_grid(
+                UVec2::splat(FRAME),
+                cols,
+                rows,
+                None,
+                None,
+            ))
+        };
+        Self {
+            arena_layout: grid(3, 1),
+            bomber_layout: grid(BOMBER_COLS as u32, 6),
+            fx_layout: grid(FX_COLS as u32, 4),
+            arena,
+            bomber,
+            fx,
+        }
+    }
+}
+
+impl SpriteAssets {
+    fn sprite(image: &Handle<Image>, layout: &Handle<TextureAtlasLayout>, index: usize) -> Sprite {
+        let mut sprite = Sprite::from_atlas_image(
+            image.clone(),
+            TextureAtlas {
+                layout: layout.clone(),
+                index,
+            },
+        );
+        sprite.custom_size = Some(Vec2::splat(TILE_SIZE));
+        sprite
+    }
+
+    pub fn tile(&self, index: usize) -> Sprite {
+        Self::sprite(&self.arena, &self.arena_layout, index)
+    }
+
+    pub fn bomber(&self, player_id: usize) -> Sprite {
+        let mut sprite = Self::sprite(&self.bomber, &self.bomber_layout, 0);
+        sprite.color = PLAYER_COLORS[player_id];
+        sprite
+    }
+
+    pub fn bomb(&self) -> Sprite {
+        Self::sprite(&self.fx, &self.fx_layout, FX_BOMB_ROW * FX_COLS)
+    }
+
+    /// Flame sprite and the rotation that orients it (sheet art points right / runs horizontally).
+    pub fn flame(&self, part: FlamePart) -> (Sprite, Quat) {
+        let (row, angle) = match part {
+            FlamePart::Center => (FX_CENTER_ROW, 0.0),
+            FlamePart::Beam(dir) => (
+                FX_BEAM_ROW,
+                if dir.is_horizontal() { 0.0 } else { FRAC_PI_2 },
+            ),
+            FlamePart::Tip(dir) => (FX_TIP_ROW, dir_angle(dir)),
+        };
+        (
+            Self::sprite(&self.fx, &self.fx_layout, row * FX_COLS),
+            Quat::from_rotation_z(angle),
+        )
+    }
+}
+
+/// Counter-clockwise rotation taking right-pointing art to `dir`.
+fn dir_angle(dir: Dir) -> f32 {
+    match dir {
+        Dir::Right => 0.0,
+        Dir::Up => FRAC_PI_2,
+        Dir::Left => PI,
+        Dir::Down => -FRAC_PI_2,
+    }
+}
+
+fn walk_row(dir: Dir) -> usize {
+    match dir {
+        Dir::Down => 1,
+        Dir::Up => 2,
+        Dir::Left => 3,
+        Dir::Right => 4,
+    }
+}
+
+/// Per-player animation clocks.
+#[derive(Component, Default)]
+pub struct BomberAnim {
+    clock: f32,
+    dead_for: f32,
+    walking: bool,
+}
+
+pub fn animate_players(
+    time: Res<Time>,
+    mut players: Query<(
+        &Player,
+        &SimPos,
+        Has<Dead>,
+        &mut BomberAnim,
+        &mut Sprite,
+        &mut Visibility,
+    )>,
+) {
+    let dt = time.delta_secs();
+    for (player, pos, dead, mut anim, mut sprite, mut vis) in &mut players {
+        let Some(atlas) = sprite.texture_atlas.as_mut() else {
+            continue;
+        };
+        if dead {
+            anim.dead_for += dt;
+            let frame = (anim.dead_for / DEATH_FRAME_SECS) as usize;
+            if frame >= BOMBER_DEATH_FRAMES {
+                *vis = Visibility::Hidden;
+            } else {
+                atlas.index = BOMBER_DEATH_ROW * BOMBER_COLS + frame;
+            }
+            continue;
+        }
+        let walking = pos.cur != pos.prev;
+        if walking != anim.walking {
+            // Restart the cycle so the first step frame shows immediately.
+            anim.walking = walking;
+            anim.clock = 0.0;
+        }
+        anim.clock += dt;
+        let (row, fps) = if walking {
+            (walk_row(player.facing), WALK_FPS)
+        } else {
+            (BOMBER_IDLE_ROW, IDLE_FPS)
+        };
+        let frame = (anim.clock * fps) as usize % WALK_FRAMES;
+        atlas.index = row * BOMBER_COLS + frame;
+    }
+}
+
+/// Fuse pulse: frame rate and scale throb speed up as the fuse burns down.
+pub fn animate_bombs(mut bombs: Query<(&Bomb, &mut Sprite, &mut Transform)>) {
+    for (bomb, mut sprite, mut tf) in &mut bombs {
+        let elapsed = (BOMB_FUSE_SECS - bomb.fuse).max(0.0);
+        let phase = elapsed * (5.0 + elapsed * 5.0);
+        if let Some(atlas) = sprite.texture_atlas.as_mut() {
+            atlas.index = FX_BOMB_ROW * FX_COLS + phase as usize % FX_FRAMES;
+        }
+        let s = 1.0 + 0.06 * (phase * PI / 2.0).sin();
+        tf.scale = Vec3::new(s, s, 1.0);
+    }
+}
+
+/// Explosion frames play once across the flame's lifetime (plasma burst to smoke).
+pub fn animate_flames(mut flames: Query<(&Flame, &mut Sprite)>) {
+    for (flame, mut sprite) in &mut flames {
+        let progress = 1.0 - (flame.remaining / FLAME_DURATION_SECS).clamp(0.0, 1.0);
+        let frame = ((progress * FX_FRAMES as f32) as usize).min(FX_FRAMES - 1);
+        if let Some(atlas) = sprite.texture_atlas.as_mut() {
+            atlas.index = atlas.index / FX_COLS * FX_COLS + frame;
+        }
+    }
+}

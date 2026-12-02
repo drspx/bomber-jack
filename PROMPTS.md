@@ -7,6 +7,8 @@ Use these prompts sequentially. Complete and test each phase before moving to th
 
 ## Phase 1: Core Grid, Corner-Clipping & Chain-Reaction Prototype
 
+> **Status: Done** (merged, PR #1).
+
 **Command:** *"Read `INIT.md`, `ARCHITECTURE.md`, `GAME_RULES.md`, and `Cargo.toml`. Execute **Phase 1**:"*
 
 - Initialize a Bevy `0.20.1` 2D project with a `17x13` total grid (`15x11` playable interior surrounded by 1-tile `HardBlock` outer walls, `64x64 px` tiles) and a centered orthographic camera.
@@ -19,18 +21,22 @@ Use these prompts sequentially. Complete and test each phase before moving to th
 
 ---
 
-## Phase 2: `.SCH` Scheme Loader & Artcraft MCP Sprite Integration
+## Phase 2: `.SCH` Scheme Loader & Sprite-Sheet Integration
+
+> **Status: Done, with placeholder art.** The scheme loader, atlas rendering and animations are complete and playable. The 4 sheets in `assets/sprites/` are procedural placeholders from `tools/sprites/placeholder_sprites.sh`, because huggingface.co was unreachable when this phase was built. **Open item (deferred):** regenerate the sheets with the FLUX.2 pipeline in `MANIFEST.md` §5. The layout and indices must stay the same, so no code changes should be needed. Known weak spots in the placeholders are stiff walk cycles, flat side poses, faint death-frame smoke and a subtle bomb pulse.
 
 **Command:** *"Read `INIT.md`, `SCH_PARSER_SPEC.md`, `assets/maps/classic.sch`, and `assets/sprites/MANIFEST.md`. Execute **Phase 2**:"*
 
 - **`.SCH` Scheme Loader (`src/gameplay/scheme.rs`):** Implement `SchemeData::from_str` per `SCH_PARSER_SPEC.md`. Load `assets/maps/classic.sch` at startup to build the `17x13` grid, apply `-B` soft-block density, enforce `-S` spawn protection for players `0..9`, and store `-P` power-up weights.
-- **Artcraft MCP Asset Generation:** Use the connected Artcraft MCP servers to generate the 4 PNG sprite sheets defined in `assets/sprites/MANIFEST.md` (`arena_classic.png`, `bomber_base.png`, `fx_sheet.png`, `items_sheet.png`) at exact grid dimensions with transparent backgrounds. (If Artcraft outputs individual frames, stitch them cleanly to exact `64x64` / `48x48` grid boundaries.)
+- **Local Asset Generation:** Generate the 4 PNG sprite sheets defined in `assets/sprites/MANIFEST.md` (`arena_classic.png`, `bomber_base.png`, `fx_sheet.png`, `items_sheet.png`) with the local pipeline described there: `mflux-generate-flux2` (FLUX.2, image-edit/reference mode to keep the bomber consistent across frames) in the `AESTHETIC.md` style, `rembg` for transparent backgrounds, and `magick` to crop/resize/stitch frames onto exact `64x64` / `48x48` grid boundaries. Save final sheets as 8-bit RGBA PNGs in `assets/sprites/`; keep intermediates out of git. `tools/sprites/placeholder_sprites.sh` builds ImageMagick-only placeholder sheets with the same layout if the model is unavailable.
 - **Bevy Atlas Rendering:** Replace Phase 1's colored rectangles with Bevy `Sprite` + `TextureAtlas` components, adding animation systems for player idle/4-dir walk/death frames, pulsing bombs, and rotated explosion beams/end-caps.
 - Run `cargo check` and verify `classic.sch` renders cleanly.
 
 ---
 
 ## Phase 3: Power-Ups, Bomb Physics & Skull Diseases
+
+> **Status: Next.**
 
 **Command:** *"Read `INIT.md`, `GAME_RULES.md`, and `SCH_PARSER_SPEC.md`. Execute **Phase 3**:"*
 

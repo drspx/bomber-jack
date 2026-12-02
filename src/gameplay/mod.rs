@@ -1,31 +1,35 @@
 pub mod bomb;
 pub mod grid;
 pub mod player;
+pub mod scheme;
+pub mod sprites;
 
 use bevy::camera::ScalingMode;
 use bevy::prelude::*;
 
 use crate::shared::*;
-use grid::{Arena, classic_spawns};
+use grid::Arena;
 use player::{LocalInput, PassableBombs, Player, SimPos};
+use scheme::SchemeData;
+use sprites::{ARENA_FLOOR, ARENA_HARD, ARENA_SOFT, BomberAnim, SpriteAssets};
 
 /// Everything despawned on round reset.
 #[derive(Component)]
 pub struct RoundEntity;
 
-const FLOOR_COLOR: Color = Color::srgb(0.18, 0.42, 0.22);
-const HARD_COLOR: Color = Color::srgb(0.45, 0.45, 0.5);
-const SOFT_COLOR: Color = Color::srgb(0.62, 0.4, 0.2);
-
-/// Phase 1 local prototype: one keyboard-controlled player on a procedural arena.
+/// Local prototype: one keyboard-controlled player.
 const LOCAL_PLAYERS: usize = 1;
+
+const SCHEME_PATH: &str = "maps/classic.sch";
 
 pub struct GameplayPlugin;
 
 impl Plugin for GameplayPlugin {
     fn build(&self, app: &mut App) {
         app.insert_resource(Time::<Fixed>::from_hz(FIXED_HZ))
+            .insert_resource(load_scheme(SCHEME_PATH))
             .init_resource::<Arena>()
+            .init_resource::<SpriteAssets>()
             .init_resource::<LocalInput>()
             .add_systems(Startup, (setup_camera, start_round))
             .add_systems(
@@ -34,7 +38,9 @@ impl Plugin for GameplayPlugin {
                     player::gather_input,
                     reset_round_on_key,
                     player::sync_player_transforms,
-                    bomb::pulse_bombs,
+                    sprites::animate_players,
+                    sprites::animate_bombs,
+                    sprites::animate_flames,
                 ),
             )
             .add_systems(
@@ -67,48 +73,81 @@ fn setup_camera(mut commands: Commands) {
     ));
 }
 
-fn start_round(mut commands: Commands, mut arena: ResMut<Arena>) {
-    let spawns = classic_spawns();
-    *arena = Arena::generate_classic(&spawns, &mut rand::rng());
+/// Read a scheme from the asset directory, falling back to the built-in Classic layout.
+fn load_scheme(path: &str) -> SchemeData {
+    let full = bevy::asset::io::file::FileAssetReader::get_base_path()
+        .join("assets")
+        .join(path);
+    let scheme = std::fs::read_to_string(&full)
+        .map_err(|e| e.to_string())
+        .and_then(|text| text.parse::<SchemeData>());
+    match scheme {
+        Ok(scheme) => {
+            info!("Loaded scheme `{}` from {}", scheme.name, full.display());
+            scheme
+        }
+        Err(e) => {
+            warn!(
+                "Failed to load {}: {e}; using built-in Classic scheme",
+                full.display()
+            );
+            SchemeData::default()
+        }
+    }
+}
 
-    commands.spawn((
-        RoundEntity,
-        Sprite::from_color(
-            FLOOR_COLOR,
-            Vec2::new(GRID_WIDTH as f32, GRID_HEIGHT as f32) * TILE_SIZE,
-        ),
-        Transform::default(),
-    ));
+fn start_round(
+    mut commands: Commands,
+    mut arena: ResMut<Arena>,
+    scheme: Res<SchemeData>,
+    sprites: Res<SpriteAssets>,
+) {
+    *arena = Arena::from_scheme(&scheme, &mut rand::rng());
 
     for y in 0..GRID_HEIGHT {
         for x in 0..GRID_WIDTH {
             let cell = IVec2::new(x, y);
-            let color = match arena.get(cell) {
+            let pos = cell_to_world(cell);
+            let tile = arena.get(cell);
+            if tile != Tile::HardBlock {
+                commands.spawn((
+                    RoundEntity,
+                    sprites.tile(ARENA_FLOOR),
+                    Transform::from_translation(pos.extend(0.0)),
+                ));
+            }
+            let index = match tile {
                 Tile::Floor => continue,
-                Tile::HardBlock => HARD_COLOR,
-                Tile::SoftBlock => SOFT_COLOR,
+                Tile::HardBlock => ARENA_HARD,
+                Tile::SoftBlock => ARENA_SOFT,
             };
             let e = commands
                 .spawn((
                     RoundEntity,
-                    Sprite::from_color(color, Vec2::splat(TILE_SIZE - 2.0)),
-                    Transform::from_translation(cell_to_world(cell).extend(1.0)),
+                    sprites.tile(index),
+                    Transform::from_translation(pos.extend(1.0)),
                 ))
                 .id();
-            if arena.get(cell) == Tile::SoftBlock {
+            if tile == Tile::SoftBlock {
                 arena.soft_entities.insert(cell, e);
             }
         }
     }
 
-    for (id, &spawn) in spawns.iter().take(LOCAL_PLAYERS).enumerate() {
+    for (id, spawn) in scheme
+        .world_spawns()
+        .into_iter()
+        .take(LOCAL_PLAYERS)
+        .enumerate()
+    {
         let pos = cell_to_world(spawn);
         commands.spawn((
             RoundEntity,
             Player::new(id),
             SimPos::new(pos),
             PassableBombs::default(),
-            Sprite::from_color(PLAYER_COLORS[id], Vec2::splat(PLAYER_HITBOX)),
+            BomberAnim::default(),
+            sprites.bomber(id),
             Transform::from_translation(pos.extend(4.0)),
         ));
     }
@@ -120,6 +159,8 @@ fn reset_round_on_key(
     round: Query<Entity, With<RoundEntity>>,
     mut input: ResMut<LocalInput>,
     arena: ResMut<Arena>,
+    scheme: Res<SchemeData>,
+    sprites: Res<SpriteAssets>,
 ) {
     if !keys.just_pressed(KeyCode::KeyR) {
         return;
@@ -128,5 +169,5 @@ fn reset_round_on_key(
         commands.entity(e).despawn();
     }
     input.bomb_queued = false;
-    start_round(commands, arena);
+    start_round(commands, arena, scheme, sprites);
 }

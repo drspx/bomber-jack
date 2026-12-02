@@ -1,7 +1,9 @@
 
-# Artcraft Sprite Sheet Manifest (64x64 Grid Standard)
+# Sprite Sheet Manifest (64x64 Grid Standard)
 
-All sprites must use a **1997 pre-rendered 3D CGI clay/plastic aesthetic**, top-down 3/4 orthographic angle, studio rim lighting, and a transparent PNG background.
+All sprites must use a **1997 pre-rendered 3D CGI clay/plastic aesthetic** (see `AESTHETIC.md`), top-down 3/4 orthographic angle, studio rim lighting, and a transparent PNG background. Final sheets must be **8-bit RGBA PNGs** (`PNG32`): Bevy loads 16-bit PNGs as linear textures, which washes colours out.
+
+The bomber is an original character (a demolition worker with hard hat, headlamp, goggles and respirator), not a copy of any existing game's mascot.
 
 ## 1. `assets/sprites/arena_classic.png` (192 x 64 px — 3 columns x 1 row of 64x64 tiles)
 - **Index 0 (`0,0`):** Dark metallic riveted floor plate
@@ -26,3 +28,30 @@ All sprites must use a **1997 pre-rendered 3D CGI clay/plastic aesthetic**, top-
 ## 4. `assets/sprites/items_sheet.png` (624 x 48 px — 13 columns x 1 row of 48x48 icons)
 *Indices 0..12 match `powerup_id` in `SCH_PARSER_SPEC.md`:*
 - `0`: Extra Bomb | `1`: Extended Flame | `2`: Skull (Disease) | `3`: Kick (Boot) | `4`: Skate | `5`: Punch (Boxing Glove) | `6`: Blue Hand (Grab) | `7`: Spooge (Line Bomb) | `8`: Golden Boy (Gold Flame) | `9`: Trigger (Remote) | `10`: Jelly (Blue Blob) | `11`: Super Bad Disease (Purple/Green Skull) | `12`: Random (`?`)
+
+## 5. Generation Pipeline (local, Apple Silicon)
+
+Tools live in `~/.local/bin` (`export PATH=$HOME/.local/bin:$PATH`). Put intermediates in `assets/sprites/_work/` (git-ignored); commit only the four final sheets.
+
+1. **Generate** with FLUX.2 via `mflux` (first run downloads several GB from huggingface.co). Prefix every prompt with the `AESTHETIC.md` style string and render at 512x512:
+   ```sh
+   mflux-generate-flux2 --model flux2-klein-4b --steps 4 --width 512 --height 512 --seed 7 \
+     --prompt "<AESTHETIC>, full-body original demolition worker character, neutral white suit, facing camera" \
+     --output _work/bomber_ref.png
+   ```
+2. **Keep the bomber consistent** by deriving every pose from the reference image in edit/reference mode, changing only the pose:
+   ```sh
+   mflux-generate-flux2-edit --model flux2-klein-4b --image-paths _work/bomber_ref.png --steps 4 \
+     --prompt "same character, same colours and proportions, walking away from camera, left foot forward" \
+     --output _work/up1.png
+   ```
+   Generate only what is needed and derive the rest: mirror Walk Left into Walk Right, mirror a front/back stride for the opposite foot, and build Idle from one front frame with squash/stretch.
+3. **Remove backgrounds** (tiles stay opaque): `rembg i _work/up1.png _work/up1_cut.png`.
+4. **Fit and stitch** with ImageMagick on exact grid boundaries, feet aligned to the frame bottom:
+   ```sh
+   magick _work/up1_cut.png -trim +repage -resize 60x60 -background none -gravity south -extent 64x64 _work/up1_64.png
+   magick _work/up{0,1,2,3}_64.png _work/blank64.png _work/blank64.png +append _work/row2.png
+   magick _work/row{0,1,2,3,4,5}.png -append -depth 8 PNG32:bomber_base.png
+   ```
+
+**Current sheets** are procedural ImageMagick placeholders from `tools/sprites/placeholder_sprites.sh` (same layout and indices, reproducible, ~20 s). They were used because huggingface.co was unreachable from the dev machine when Phase 2 was built; regenerate with the steps above to replace them.

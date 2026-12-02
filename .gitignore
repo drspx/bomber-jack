@@ -2,3 +2,6 @@
 result
 .env
 .direnv/
+
+# Sprite generation intermediates
+assets/sprites/_work/

@@ -25,8 +25,6 @@ pub const BOMB_FUSE_SECS: f32 = 2.0;
 pub const FLAME_DURATION_SECS: f32 = 0.45;
 pub const CHAIN_REACTION_DELAY_SECS: f32 = 0.05;
 
-pub const SOFT_BLOCK_FILL: f64 = 0.70;
-
 pub const MAX_PLAYERS: usize = 10;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Default)]
