@@ -126,7 +126,7 @@ pub fn world_to_cell(pos: Vec2) -> IVec2 {
 // other `ServerMessage` on `DefaultChannel::ReliableOrdered`.
 // ---------------------------------------------------------------------------------------------
 
-pub const PROTOCOL_ID: u64 = 0xA70B_0004;
+pub const PROTOCOL_ID: u64 = 0xA70B_0005;
 pub const DEFAULT_PORT: u16 = 5000;
 
 pub type NetCell = [i8; 2];
@@ -205,8 +205,84 @@ pub struct NetItem {
 pub struct Snapshot {
     pub round: u32,
     pub tick: u32,
+    /// Round clock in seconds.
+    pub time_left: f32,
     pub players: Vec<NetPlayer>,
     pub bombs: Vec<NetBomb>,
+}
+
+/// Client -> server lobby actions, on `DefaultChannel::ReliableOrdered`.
+#[derive(Serialize, Deserialize, Clone, Copy, Debug, PartialEq)]
+pub enum ClientMessage {
+    Ready(bool),
+}
+
+/// Who sits in a lobby slot.
+#[derive(Serialize, Deserialize, Clone, Copy, Debug, PartialEq, Eq)]
+pub enum SeatKind {
+    /// The hosting (or local) player, always slot 0.
+    Host,
+    /// Second shared-keyboard player (local games).
+    Keyboard,
+    Remote,
+    Bot,
+}
+
+#[derive(Serialize, Deserialize, Clone, Copy, Debug, PartialEq)]
+pub struct RosterEntry {
+    pub slot: u8,
+    pub kind: SeatKind,
+    pub ready: bool,
+}
+
+pub const ROUND_SECS_CHOICES: [u16; 6] = [60, 90, 120, 180, 240, 300];
+pub const WINS_CHOICES: [u8; 4] = [1, 2, 3, 5];
+
+/// Host-editable match rules.
+#[derive(Resource, Serialize, Deserialize, Clone, Debug, PartialEq)]
+pub struct MatchSettings {
+    /// `.sch` file name inside `assets/maps/`.
+    pub map: String,
+    pub round_secs: u16,
+    pub sudden_death: bool,
+    /// Round wins needed to take the match (best-of-`2n-1`).
+    pub wins_needed: u8,
+    /// Total seats; bots fill the ones humans don't take.
+    pub seats: u8,
+}
+
+impl Default for MatchSettings {
+    fn default() -> Self {
+        Self {
+            map: "classic.sch".into(),
+            round_secs: 180,
+            sudden_death: true,
+            wins_needed: 3,
+            seats: 4,
+        }
+    }
+}
+
+/// What every lobby screen shows (authoritative side builds it, clients mirror it).
+#[derive(Resource, Serialize, Deserialize, Clone, Debug, PartialEq, Default)]
+pub struct LobbyInfo {
+    pub roster: Vec<RosterEntry>,
+    pub settings: MatchSettings,
+    /// Whole seconds until the match starts, once everyone is ready.
+    pub countdown: Option<u8>,
+}
+
+/// Sounds the simulation triggers that clients can't infer from other events.
+#[derive(Serialize, Deserialize, Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Sfx {
+    Kick,
+    Punch,
+    Throw,
+    Grab,
+    Pickup,
+    Disease,
+    WallDrop,
+    HurryUp,
 }
 
 #[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
@@ -230,6 +306,13 @@ pub enum ServerMessage {
     ItemRemoved(u64),
     PlayerDied(u8),
     Snapshot(Snapshot),
+    /// Lobby roster and settings; also tells an in-match client to return to the lobby.
+    Lobby(LobbyInfo),
+    /// Scores, plus the round result while the win/draw screen is up.
+    Score(crate::gameplay::round::Scoreboard),
+    /// Sudden Death turned this cell into a solid pillar.
+    WallDropped(NetCell),
+    Sfx(Vec<Sfx>),
 }
 
 pub fn encode<T: Serialize>(msg: &T) -> Vec<u8> {
@@ -277,6 +360,9 @@ mod tests {
             action_presses: 3,
         };
         assert_eq!(decode::<ClientInput>(&encode(&input)), Some(input));
+        for msg in [ClientMessage::Ready(true), ClientMessage::Ready(false)] {
+            assert_eq!(decode::<ClientMessage>(&encode(&msg)), Some(msg));
+        }
 
         let msgs = [
             ServerMessage::Welcome { slot: 9 },
@@ -299,9 +385,45 @@ mod tests {
                 ([3, 3], FlamePart::Center),
                 ([4, 3], FlamePart::Tip(Dir::Right)),
             ]),
+            ServerMessage::Lobby(LobbyInfo {
+                roster: vec![
+                    RosterEntry {
+                        slot: 0,
+                        kind: SeatKind::Host,
+                        ready: true,
+                    },
+                    RosterEntry {
+                        slot: 9,
+                        kind: SeatKind::Remote,
+                        ready: false,
+                    },
+                ],
+                settings: MatchSettings {
+                    map: "arena two.sch".into(),
+                    round_secs: 300,
+                    sudden_death: false,
+                    wins_needed: 5,
+                    seats: 10,
+                },
+                countdown: Some(3),
+            }),
+            ServerMessage::Score(crate::gameplay::round::Scoreboard {
+                wins: vec![0, 2, 1],
+                wins_needed: 3,
+                outcome: Some(crate::gameplay::round::RoundOutcome::Win(1)),
+                champion: None,
+            }),
+            ServerMessage::Score(crate::gameplay::round::Scoreboard {
+                outcome: Some(crate::gameplay::round::RoundOutcome::Draw),
+                champion: Some(7),
+                ..default()
+            }),
+            ServerMessage::WallDropped([15, 11]),
+            ServerMessage::Sfx(vec![Sfx::Kick, Sfx::HurryUp, Sfx::WallDrop]),
             ServerMessage::Snapshot(Snapshot {
                 round: 1,
                 tick: 99,
+                time_left: 59.5,
                 players: vec![NetPlayer {
                     id: 0,
                     pos: [12.0, -7.5],

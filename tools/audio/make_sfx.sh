@@ -1,0 +1,42 @@
+#!/usr/bin/env bash
+# Regenerates the placeholder sound effects in assets/audio/ (22.05 kHz mono 16-bit WAV).
+# Every sound is synthesized from math expressions with ffmpeg's aevalsrc: no samples, no
+# ripped game audio. Usage: tools/audio/make_sfx.sh   (needs ffmpeg on PATH)
+set -euo pipefail
+export LC_ALL=C
+cd "$(dirname "$0")/../.."
+OUT=assets/audio
+mkdir -p "$OUT"
+RATE=22050
+
+# make <name> <seconds> <expression> [extra audio filters]
+make() {
+  local name=$1 dur=$2 expr=$3 filters=${4:-anull}
+  local fade_start
+  fade_start=$(awk "BEGIN { print ($dur > 0.04) ? $dur - 0.03 : 0 }")
+  ffmpeg -loglevel error -y \
+    -f lavfi -i "aevalsrc=exprs='$expr':s=$RATE:d=$dur" \
+    -af "$filters,afade=t=out:st=$fade_start:d=0.03" \
+    -ac 1 -c:a pcm_s16le "$OUT/$name.wav"
+  echo "  $OUT/$name.wav"
+}
+
+NOISE='(2*random(0)-1)'
+
+echo "Generating sound effects:"
+make bomb_drop 0.25 "0.8*sin(2*PI*90*t)*exp(-18*t) + 0.3*$NOISE*exp(-45*t)" "lowpass=f=1200"
+# Constant-level noise so it loops without a seam; played quietly on each live bomb.
+make fuse_hiss 1.0 "0.5*$NOISE*(0.7+0.3*sin(2*PI*23*t))" "highpass=f=2500,lowpass=f=7000"
+make explosion 1.1 "0.9*$NOISE*exp(-3.5*t) + 0.6*sin(2*PI*48*t)*exp(-5*t)" "lowpass=f=900,lowpass=f=1400"
+make pickup 0.3 "0.45*sin(2*PI*if(lt(t,0.07),880,if(lt(t,0.14),1175,1568))*t)*exp(-4*t)"
+make disease 0.7 "0.45*sin(2*PI*(320*t-110*t*t) + 4*sin(2*PI*9*t))*(1-t/0.7)"
+make kick 0.15 "0.9*sin(2*PI*170*t)*exp(-28*t) + 0.4*$NOISE*exp(-70*t)" "lowpass=f=2000"
+make punch 0.2 "0.8*$NOISE*exp(-22*t) + 0.7*sin(2*PI*120*t)*exp(-22*t)" "lowpass=f=1500"
+make throw 0.35 "0.6*$NOISE*sin(PI*t/0.35)" "bandpass=f=1800:width_type=o:w=1.5"
+make grab 0.15 "0.35*(sin(2*PI*440*t)+sin(2*PI*660*t))*exp(-18*t)"
+make death 0.8 "0.5*sin(2*PI*(820*t-380*t*t))*(1-t/0.8) + 0.15*$NOISE*exp(-8*t)" "lowpass=f=3000"
+make wall_drop 0.35 "0.9*sin(2*PI*65*t)*exp(-11*t) + 0.5*$NOISE*exp(-28*t)" "lowpass=f=600"
+make hurry_up 1.2 "0.35*sin(2*PI*if(lt(mod(t,0.3),0.15),880,660)*t)*(0.6+0.4*sin(2*PI*20*t))"
+make round_win 0.9 "0.4*sin(2*PI*if(lt(t,0.15),523,if(lt(t,0.3),659,if(lt(t,0.45),784,1047)))*t)*if(lt(t,0.45),1,exp(-3*(t-0.45)))"
+make draw 0.7 "0.4*sin(2*PI*if(lt(t,0.3),440,330)*t)*if(lt(t,0.3),1,exp(-4*(t-0.3)))"
+make click 0.05 "0.5*sin(2*PI*1500*t)*exp(-80*t)"

@@ -1,5 +1,5 @@
 {
-  description = "Atomic Bomberman Rust (Bevy) dev shell & wrapped package";
+  description = "Bomber Jack — Atomic Bomberman-inspired Rust (Bevy) dev shell & wrapped package";
 
   inputs = {
     nixpkgs.url = "github:NixOS/nixpkgs/nixos-unstable";
@@ -31,7 +31,7 @@
 
       # 2. Standalone wrapped binary (`nix build` / `nix run`)
       packages.${system}.default = pkgs.rustPlatform.buildRustPackage {
-        pname = "atomic_bomber_rust";
+        pname = "bomber-jack";
         version = "0.1.0";
         src = ./.;
 
@@ -48,7 +48,7 @@
 
         # Bake runtime dlopen paths (Vulkan, Wayland, ALSA, udev) into the final binary
         postFixup = ''
-          wrapProgram $out/bin/atomic_bomber_rust \
+          wrapProgram $out/bin/bomber-jack \
             --prefix LD_LIBRARY_PATH : "${pkgs.lib.makeLibraryPath runtimeLibs}"
         '';
       };

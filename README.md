@@ -1,0 +1,67 @@
+# Bomber Jack
+
+A fast-paced, up-to-10-player online party game inspired by *Atomic Bomberman* (1997), built in Rust with [Bevy](https://bevyengine.org/) 0.20 and [renet](https://github.com/lucaspoffo/renet) networking.
+
+Drop bombs, chain explosions, grab power-ups (kick, punch, throw, remote bombs…), dodge diseases, and be the last bomber standing.
+
+## Features
+
+- Classic 15×11 arena loaded from plain-text `.SCH` scheme files
+- Local play (2 players on one keyboard) plus bots
+- Online client/server multiplayer for up to 10 players over UDP
+- Lobby with ready-up, bot seat filling and host-configurable settings
+- 11 power-ups, Skull diseases, Sudden Death spiral, best-of-N matches
+
+## Download
+
+Prebuilt builds for **Linux x86_64**, **macOS Apple Silicon** and **Windows x86_64** are attached to each [GitHub release](https://github.com/drspx/bomber-jack/releases). CI artifacts are also available for every push. Extract the archive and run `bomber-jack` (or `bomber-jack.exe`). Keep the `assets/` folder next to the binary.
+
+- **macOS:** the binary is unsigned, so run `xattr -dr com.apple.quarantine bomber-jack-macos-arm64` before launching it the first time.
+- **Linux:** needs ALSA, udev, Vulkan and Wayland/X11 runtime libraries (present on most desktops).
+
+## Running from source
+
+Requires a recent stable Rust toolchain (edition 2024). A Nix flake dev shell is also provided (`nix develop`).
+
+```sh
+cargo run                                   # main menu
+cargo run -- --local                        # local match, skip the menu
+cargo run -- --server [port]                # host (default port 5000)
+cargo run -- --client 127.0.0.1:5000        # join a host
+```
+
+Extra flags: `--autopilot` (bot drives your player), `--round-secs N`, `--wins N`.
+
+> Use `cargo run` rather than the bare `target/debug` binary. The default `dev` feature enables Bevy's `dynamic_linking`, which needs Cargo to set up the library path. For a self-contained binary, run `cargo build --release --no-default-features`.
+
+## Controls
+
+| | Move | Bomb | Action |
+|---|---|---|---|
+| Player 1 | Arrows | Space | Enter |
+| Player 2 | WASD | Left Shift | Tab |
+
+In the lobby, Enter toggles ready and Esc leaves.
+
+## Development
+
+```sh
+cargo test
+cargo clippy --all-targets
+cargo fmt --check
+```
+
+CI (`.github/workflows/build.yml`) runs these checks and builds all three platforms. Pushing a `v*` tag publishes a GitHub release with the archives.
+
+See [`INIT.md`](INIT.md) for the code map, then [`ARCHITECTURE.md`](ARCHITECTURE.md), [`GAME_RULES.md`](GAME_RULES.md) and [`SCH_PARSER_SPEC.md`](SCH_PARSER_SPEC.md) for the design specs.
+
+## License
+
+Licensed under either of
+
+- Apache License, Version 2.0 ([LICENSE-APACHE](LICENSE-APACHE))
+- MIT license ([LICENSE-MIT](LICENSE-MIT))
+
+at your option.
+
+Bomber Jack is an independent fan project. It is not affiliated with or endorsed by the owners of *Atomic Bomberman* or *Bomberman*, and it ships no original game assets.

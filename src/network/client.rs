@@ -13,20 +13,53 @@ use bevy_renet::renet::{ConnectionConfig, DefaultChannel};
 use bevy_renet::{RenetClient, RenetClientPlugin, RenetReceive, client_connected};
 use rand::RngExt;
 
+use crate::gameplay::audio::SfxQueue;
 use crate::gameplay::bomb::{self, Bomb, BombMotion, spawn_flame};
 use crate::gameplay::bots::{self, Bot};
 use crate::gameplay::grid::{Arena, FlameCell};
-use crate::gameplay::items::{Diseases, Powerup, spawn_item};
+use crate::gameplay::items::{Diseases, Item, Powerup, spawn_item};
+use crate::gameplay::lobby::{MySlot, ToggleReady};
 use crate::gameplay::player::{Dead, Human, KEY_BINDINGS, Player, PlayerInput, SimPos};
+use crate::gameplay::round::{RoundState, Scoreboard, spawn_wall};
 use crate::gameplay::sprites::SpriteAssets;
-use crate::gameplay::{RoundEntity, spawn_arena, spawn_player};
+use crate::gameplay::{AppState, Role, RoundEntity, spawn_arena, spawn_player};
 use crate::shared::*;
+
+use super::{Launch, MenuStatus, NetMode, SessionLabel};
 
 /// Snapshots buffered beyond this are skipped so latency can't build up.
 const MAX_BUFFERED: usize = 3;
 
-pub fn build(app: &mut App, addr: SocketAddr, autopilot: bool) {
-    let socket = UdpSocket::bind(SocketAddr::from(([0, 0, 0, 0], 0))).expect("bind UDP socket");
+pub struct ClientPlugin;
+
+impl Plugin for ClientPlugin {
+    fn build(&self, app: &mut App) {
+        let running = resource_exists::<RenetClient>;
+        app.add_plugins((RenetClientPlugin, NetcodeClientPlugin))
+            .init_resource::<ClientState>()
+            .add_observer(|e: On<NetcodeErrorEvent>| error!("netcode: {}", *e))
+            .add_observer(toggle_ready)
+            .add_systems(PreUpdate, receive.after(RenetReceive).run_if(running))
+            .add_systems(Update, handle_disconnect.run_if(running))
+            .add_systems(
+                FixedUpdate,
+                (
+                    apply_snapshot,
+                    bots::bot_think,
+                    send_input.run_if(client_connected),
+                    bomb::tick_flames,
+                )
+                    .chain()
+                    .run_if(running)
+                    .run_if(in_state(AppState::Match)),
+            );
+    }
+}
+
+/// Connect to a server. The menu stays up ("connecting…") until the lobby arrives.
+pub fn connect(commands: &mut Commands, addr: SocketAddr, autopilot: bool) -> Result<(), String> {
+    let socket = UdpSocket::bind(SocketAddr::from(([0, 0, 0, 0], 0)))
+        .map_err(|e| format!("Can't open a UDP socket: {e}"))?;
     let auth = ClientAuthentication::Unsecure {
         client_id: rand::rng().random(),
         protocol_id: PROTOCOL_ID,
@@ -36,43 +69,67 @@ pub fn build(app: &mut App, addr: SocketAddr, autopilot: bool) {
     let now = SystemTime::now()
         .duration_since(SystemTime::UNIX_EPOCH)
         .unwrap();
-    let transport = NetcodeClientTransport::new(now, auth, socket).expect("netcode transport");
+    let transport = NetcodeClientTransport::new(now, auth, socket)
+        .map_err(|e| format!("Can't connect to {addr}: {e}"))?;
     info!(
         "Connecting to {addr}{}",
         if autopilot { " (autopilot)" } else { "" }
     );
+    commands.insert_resource(RenetClient::new(ConnectionConfig::default()));
+    commands.insert_resource(transport);
+    commands.insert_resource(ClientState {
+        autopilot,
+        ..default()
+    });
+    commands.insert_resource(Role::Client);
+    commands.insert_resource(MySlot(None));
+    commands.insert_resource(SessionLabel(format!("client of {addr}")));
+    commands.insert_resource(MenuStatus(format!("Connecting to {addr}…")));
+    if !autopilot {
+        commands.spawn((
+            Human {
+                keys: KEY_BINDINGS[0],
+                held: Vec::new(),
+            },
+            PlayerInput::default(),
+        ));
+    }
+    Ok(())
+}
 
-    app.add_plugins((RenetClientPlugin, NetcodeClientPlugin))
-        .insert_resource(RenetClient::new(ConnectionConfig::default()))
-        .insert_resource(transport)
-        .insert_resource(ClientState {
-            autopilot,
-            ..default()
-        })
-        .add_observer(|e: On<NetcodeErrorEvent>| error!("netcode: {}", *e))
-        .add_systems(Startup, move |mut commands: Commands| {
-            if !autopilot {
-                commands.spawn((
-                    Human {
-                        keys: KEY_BINDINGS[0],
-                        held: Vec::new(),
-                    },
-                    PlayerInput::default(),
-                ));
-            }
-        })
-        .add_systems(PreUpdate, receive.after(RenetReceive))
-        .add_systems(Update, exit_on_disconnect)
-        .add_systems(
-            FixedUpdate,
-            (
-                apply_snapshot,
-                bots::bot_think,
-                send_input.run_if(client_connected),
-                bomb::tick_flames,
-            )
-                .chain(),
-        );
+/// Leaving the session (or giving up on connecting).
+pub fn stop(
+    mut commands: Commands,
+    client: Option<ResMut<RenetClient>>,
+    transport: Option<ResMut<NetcodeClientTransport>>,
+) {
+    if let (Some(mut client), Some(mut transport)) = (client, transport) {
+        if client.is_connected() {
+            transport.disconnect();
+        }
+        client.disconnect();
+        commands.remove_resource::<RenetClient>();
+        commands.remove_resource::<NetcodeClientTransport>();
+    }
+}
+
+fn toggle_ready(
+    _: On<ToggleReady>,
+    role: Res<Role>,
+    client: Option<ResMut<RenetClient>>,
+    info: Res<LobbyInfo>,
+    me: Res<MySlot>,
+) {
+    let (Role::Client, Some(mut client)) = (*role, client) else {
+        return;
+    };
+    let ready =
+        me.0.and_then(|s| info.roster.iter().find(|r| r.slot == s))
+            .is_some_and(|r| r.ready);
+    client.send_message(
+        DefaultChannel::ReliableOrdered,
+        encode(&ClientMessage::Ready(!ready)),
+    );
 }
 
 /// Server entity id of a mirrored bomb or item.
@@ -223,8 +280,20 @@ fn apply_event(
     round_entities: Query<Entity, With<RoundEntity>>,
     players: Query<(Entity, &Player)>,
     net: Query<(Entity, &NetId)>,
-    mut windows: Query<&mut Window>,
+    items: Query<(Entity, &Item)>,
+    app_state: Res<State<AppState>>,
+    mut next_state: ResMut<NextState<AppState>>,
+    mut my_slot: ResMut<MySlot>,
+    mut lobby: ResMut<LobbyInfo>,
+    mut settings: ResMut<MatchSettings>,
+    mut score: ResMut<Scoreboard>,
+    mut sfx: ResMut<SfxQueue>,
 ) {
+    let mut go_to = |s: AppState| {
+        if *app_state.get() != s {
+            next_state.set(s);
+        }
+    };
     let by_net_id = |id: u64| net.iter().find(|(_, n)| n.0 == id).map(|(e, _)| e);
     let player = |id: u8| {
         players
@@ -236,15 +305,28 @@ fn apply_event(
         ServerMessage::Welcome { slot } => {
             info!("Joined as player {}", slot + 1);
             state.slot = Some(slot);
-            let controls = if state.autopilot {
-                "autopilot"
-            } else {
-                "Arrows/Space/Enter"
-            };
-            for mut w in &mut windows {
-                w.title = format!("Atomic Bomber — client P{} ({controls})", slot + 1);
-            }
+            my_slot.0 = Some(slot);
         }
+        ServerMessage::Lobby(info) => {
+            *settings = info.settings.clone();
+            *lobby = info;
+            go_to(AppState::Lobby);
+        }
+        ServerMessage::Score(s) => *score = s,
+        ServerMessage::WallDropped(cell) => {
+            let cell = from_net_cell(cell);
+            arena.set(cell, Tile::HardBlock);
+            if let Some(e) = arena.soft_entities.remove(&cell) {
+                commands.entity(e).despawn();
+            }
+            for (e, item) in &items {
+                if item.cell == cell {
+                    commands.entity(e).despawn();
+                }
+            }
+            spawn_wall(&mut commands, &sprites, cell);
+        }
+        ServerMessage::Sfx(list) => sfx.play.extend(list),
         ServerMessage::RoundStart {
             round,
             tiles,
@@ -272,6 +354,7 @@ fn apply_event(
             }
             state.round = round;
             state.buffer.clear();
+            go_to(AppState::Match);
         }
         ServerMessage::BombPlaced(b) => {
             if by_net_id(b.id).is_none() {
@@ -319,6 +402,7 @@ pub fn apply_snapshot(
     sprites: Res<SpriteAssets>,
     mut players: Query<(&mut Player, &mut SimPos, Has<Dead>, Entity)>,
     mut bombs: Query<(&NetId, &mut Bomb)>,
+    mut round: ResMut<RoundState>,
 ) {
     for (_, mut pos, ..) in &mut players {
         pos.prev = pos.cur;
@@ -329,6 +413,7 @@ pub fn apply_snapshot(
     let Some(snap) = state.next_snapshot() else {
         return;
     };
+    round.time_left = snap.time_left;
     for np in &snap.players {
         let pos = vec(np.pos);
         let diseases = Diseases::from_mask(np.diseases);
@@ -385,10 +470,25 @@ fn send_input(
     client.send_message(DefaultChannel::Unreliable, encode(&msg));
 }
 
-fn exit_on_disconnect(client: Res<RenetClient>, mut exit: MessageWriter<AppExit>) {
-    if let Some(reason) = client.disconnect_reason() {
-        error!("Disconnected from server: {reason}");
+/// Lost the server: back to the menu, or quit if this window was launched with `--client`.
+fn handle_disconnect(
+    mut commands: Commands,
+    client: Res<RenetClient>,
+    launch: Res<Launch>,
+    mut status: ResMut<MenuStatus>,
+    mut exit: MessageWriter<AppExit>,
+) {
+    let Some(reason) = client.disconnect_reason() else {
+        return;
+    };
+    error!("Disconnected from server: {reason}");
+    if matches!(launch.mode, NetMode::Client { .. }) {
         exit.write(AppExit::from_code(1));
+    } else {
+        status.0 = format!("Disconnected: {reason}");
+        commands.remove_resource::<RenetClient>();
+        commands.remove_resource::<NetcodeClientTransport>();
+        commands.set_state(AppState::Menu);
     }
 }
 
@@ -403,6 +503,7 @@ mod tests {
         Snapshot {
             round,
             tick,
+            time_left: 0.0,
             players,
             bombs: Vec::new(),
         }
@@ -479,6 +580,7 @@ mod tests {
             round: 1,
             ..default()
         });
+        world.init_resource::<RoundState>();
         world
     }
 

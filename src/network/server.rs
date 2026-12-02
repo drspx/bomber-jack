@@ -1,5 +1,5 @@
 //! Authoritative server: runs the 60 Hz simulation, maps client inputs onto players and
-//! replicates the world (unreliable snapshots + reliable discrete events).
+//! replicates the lobby and the world (unreliable snapshots + reliable discrete events).
 
 use std::collections::HashSet;
 use std::net::{SocketAddr, UdpSocket};
@@ -13,24 +13,53 @@ use bevy_renet::netcode::{
 use bevy_renet::renet::{ConnectionConfig, DefaultChannel, ServerEvent};
 use bevy_renet::{RenetServer, RenetServerEvent, RenetServerPlugin};
 
+use crate::gameplay::audio::SfxQueue;
 use crate::gameplay::bomb::{Bomb, BombMotion, Flame};
 use crate::gameplay::bots::Bot;
 use crate::gameplay::grid::Arena;
 use crate::gameplay::items::Item;
-use crate::gameplay::player::{Dead, Player, PlayerInput, Remote, SimPos};
+use crate::gameplay::lobby::{LobbyState, MySlot};
+use crate::gameplay::player::{Dead, KEY_BINDINGS, Player, PlayerInput, Remote, SimPos};
+use crate::gameplay::round::{RoundState, Scoreboard};
 use crate::gameplay::scheme::SchemeData;
 use crate::gameplay::sprites::SpriteAssets;
-use crate::gameplay::{Round, Seat, Seats, SimSet, restart_round, spawn_seat};
+use crate::gameplay::{AppState, Role, Round, Seat, Seats, SimSet, spawn_seat};
 use crate::shared::*;
 
-/// Server starts with this many bot-filled slots; clients take them over (and add more, up to 10).
-const MIN_SEATS: usize = 4;
-/// Pause after the round is decided before the next one starts.
-const RESTART_DELAY_SECS: f32 = 3.0;
+use super::SessionLabel;
 
-pub fn build(app: &mut App, port: u16) {
+pub struct ServerPlugin;
+
+impl Plugin for ServerPlugin {
+    fn build(&self, app: &mut App) {
+        let running = resource_exists::<RenetServer>;
+        app.add_plugins((RenetServerPlugin, NetcodeServerPlugin))
+            .init_resource::<Replication>()
+            .add_observer(on_server_event)
+            .add_observer(|e: On<NetcodeErrorEvent>| error!("netcode: {}", *e))
+            .add_systems(
+                Update,
+                (receive_messages, welcome_joiners, send_lobby)
+                    .chain()
+                    .run_if(running),
+            )
+            .add_systems(
+                FixedUpdate,
+                (
+                    receive_inputs.before(SimSet).run_if(running),
+                    broadcast
+                        .after(SimSet)
+                        .run_if(running)
+                        .run_if(in_state(AppState::Match)),
+                ),
+            );
+    }
+}
+
+/// Host a lobby on `port`; the host plays slot 0.
+pub fn start(commands: &mut Commands, port: u16) -> Result<(), String> {
     let socket = UdpSocket::bind(SocketAddr::from(([0, 0, 0, 0], port)))
-        .unwrap_or_else(|e| panic!("can't bind UDP port {port}: {e}"));
+        .map_err(|e| format!("Can't host on UDP port {port}: {e}"))?;
     let config = ServerConfig {
         current_time: SystemTime::now()
             .duration_since(SystemTime::UNIX_EPOCH)
@@ -40,21 +69,32 @@ pub fn build(app: &mut App, port: u16) {
         public_addresses: vec![SocketAddr::from(([127, 0, 0, 1], port))],
         authentication: ServerAuthentication::Unsecure,
     };
-    let transport = NetcodeServerTransport::new(config, socket).expect("netcode server transport");
+    let transport = NetcodeServerTransport::new(config, socket)
+        .map_err(|e| format!("Can't start server: {e}"))?;
     info!("Server listening on UDP port {port}");
+    commands.insert_resource(RenetServer::new(ConnectionConfig::default()));
+    commands.insert_resource(transport);
+    commands.insert_resource(Replication::default());
+    commands.insert_resource(Role::Host);
+    commands.insert_resource(Seats(vec![Seat::Human(KEY_BINDINGS[0])]));
+    commands.insert_resource(MySlot(Some(0)));
+    commands.insert_resource(SessionLabel(format!("host :{port}")));
+    commands.set_state(AppState::Lobby);
+    Ok(())
+}
 
-    app.add_plugins((RenetServerPlugin, NetcodeServerPlugin))
-        .insert_resource(RenetServer::new(ConnectionConfig::default()))
-        .insert_resource(transport)
-        .insert_resource(Seats(vec![Seat::Bot; MIN_SEATS]))
-        .init_resource::<Replication>()
-        .add_observer(on_server_event)
-        .add_observer(|e: On<NetcodeErrorEvent>| error!("netcode: {}", *e))
-        .add_systems(Update, auto_restart)
-        .add_systems(
-            FixedUpdate,
-            (receive_inputs.before(SimSet), broadcast.after(SimSet)),
-        );
+/// Leaving the session: tell every client and close the socket.
+pub fn stop(
+    mut commands: Commands,
+    server: Option<ResMut<RenetServer>>,
+    transport: Option<ResMut<NetcodeServerTransport>>,
+) {
+    if let (Some(mut server), Some(mut transport)) = (server, transport) {
+        info!("Closing server");
+        transport.disconnect_all(&mut server);
+        commands.remove_resource::<RenetServer>();
+        commands.remove_resource::<NetcodeServerTransport>();
+    }
 }
 
 /// Give a connecting client the first bot slot, or a new slot if all are taken by clients.
@@ -84,6 +124,8 @@ fn on_server_event(
     mut server: ResMut<RenetServer>,
     mut seats: ResMut<Seats>,
     mut replication: ResMut<Replication>,
+    mut lobby: ResMut<LobbyState>,
+    state: Res<State<AppState>>,
     scheme: Res<SchemeData>,
     sprites: Res<SpriteAssets>,
     players: Query<(Entity, &Player)>,
@@ -98,6 +140,8 @@ fn on_server_event(
             };
             info!("Client {client_id} connected as player {}", slot + 1);
             match entity_of(slot) {
+                // In the lobby there's nothing to take over yet.
+                _ if *state.get() != AppState::Match => {}
                 Some(e) => {
                     commands
                         .entity(e)
@@ -119,6 +163,7 @@ fn on_server_event(
             ref reason,
         } => {
             info!("Client {client_id} disconnected: {reason}");
+            lobby.ready.remove(&client_id);
             if let Some(e) = release_seat(&mut seats.0, client_id).and_then(entity_of) {
                 commands
                     .entity(e)
@@ -126,6 +171,70 @@ fn on_server_event(
                     .insert((Bot::default(), PlayerInput::default()));
             }
         }
+    }
+}
+
+/// Lobby actions from clients (reliable channel).
+fn receive_messages(
+    mut server: ResMut<RenetServer>,
+    seats: Res<Seats>,
+    state: Res<State<AppState>>,
+    mut lobby: ResMut<LobbyState>,
+) {
+    for client_id in server.clients_id() {
+        while let Some(bytes) = server.receive_message(client_id, DefaultChannel::ReliableOrdered) {
+            match decode::<ClientMessage>(&bytes) {
+                Some(ClientMessage::Ready(ready)) => {
+                    let seated = seats.0.contains(&Seat::Remote(client_id));
+                    if *state.get() != AppState::Lobby || !seated {
+                        continue;
+                    }
+                    if ready {
+                        lobby.ready.insert(client_id);
+                    } else {
+                        lobby.ready.remove(&client_id);
+                    }
+                }
+                None => warn!("Bad message from client {client_id}"),
+            }
+        }
+    }
+}
+
+/// Newly connected clients get their slot, then the lobby, or the running match.
+fn welcome_joiners(
+    mut server: ResMut<RenetServer>,
+    mut rep: ResMut<Replication>,
+    state: Res<State<AppState>>,
+    info: Res<LobbyInfo>,
+    score: Res<Scoreboard>,
+    round: Res<Round>,
+    arena: Res<Arena>,
+    players: Query<&Player>,
+    bombs: Query<(Entity, &Bomb)>,
+    items: Query<(Entity, &Item)>,
+) {
+    for (client_id, slot) in std::mem::take(&mut rep.joining) {
+        let mut msgs = vec![
+            ServerMessage::Welcome { slot },
+            ServerMessage::Lobby(info.clone()),
+        ];
+        if *state.get() == AppState::Match {
+            msgs.push(round_start(round.0, &arena, &players, &bombs, &items));
+            msgs.push(ServerMessage::Score(score.clone()));
+        }
+        for msg in msgs {
+            server.send_message(client_id, DefaultChannel::ReliableOrdered, encode(&msg));
+        }
+    }
+}
+
+fn send_lobby(mut server: ResMut<RenetServer>, state: Res<State<AppState>>, info: Res<LobbyInfo>) {
+    if *state.get() == AppState::Lobby && info.is_changed() {
+        server.broadcast_message(
+            DefaultChannel::ReliableOrdered,
+            encode(&ServerMessage::Lobby(info.clone())),
+        );
     }
 }
 
@@ -155,7 +264,7 @@ pub struct Replication {
     tiles: [[Tile; GRID_WIDTH as usize]; GRID_HEIGHT as usize],
     bombs: HashSet<u64>,
     items: HashSet<u64>,
-    /// Clients that connected since the last broadcast and still need `Welcome` + full state.
+    /// Clients that connected since the last frame and still need `Welcome` + full state.
     joining: Vec<(u64, u8)>,
 }
 
@@ -198,43 +307,82 @@ fn net_pos(p: Vec2) -> NetPos {
     [p.x, p.y]
 }
 
+fn bomb_spawn(players: &Query<&Player>, e: Entity, b: &Bomb) -> BombSpawn {
+    BombSpawn {
+        id: e.to_bits(),
+        owner: players.get(b.owner).map_or(u8::MAX, |p| p.id as u8),
+        range: b.range as u8,
+        pos: net_pos(b.pos),
+    }
+}
+
+fn net_item(e: Entity, i: &Item) -> NetItem {
+    NetItem {
+        id: e.to_bits(),
+        cell: to_net_cell(i.cell),
+        kind: i.kind.id() as u8,
+    }
+}
+
+/// Full world state: sent on every round start and to late joiners.
+fn round_start(
+    round: u32,
+    arena: &Arena,
+    players: &Query<&Player>,
+    bombs: &Query<(Entity, &Bomb)>,
+    items: &Query<(Entity, &Item)>,
+) -> ServerMessage {
+    ServerMessage::RoundStart {
+        round,
+        tiles: arena.tiles.iter().flatten().copied().collect(),
+        items: items.iter().map(|(e, i)| net_item(e, i)).collect(),
+        bombs: bombs
+            .iter()
+            .map(|(e, b)| bomb_spawn(players, e, b))
+            .collect(),
+    }
+}
+
+/// Tile changes as events: a soft block burnt away, or a Sudden Death pillar dropped.
+pub fn tile_events(before: &Arena, after: &Arena) -> Vec<ServerMessage> {
+    let mut events = Vec::new();
+    for y in 0..GRID_HEIGHT {
+        for x in 0..GRID_WIDTH {
+            let cell = IVec2::new(x, y);
+            let (old, new) = (before.get(cell), after.get(cell));
+            if new == Tile::HardBlock && old != Tile::HardBlock {
+                events.push(ServerMessage::WallDropped(to_net_cell(cell)));
+            } else if old == Tile::SoftBlock && new != Tile::SoftBlock {
+                events.push(ServerMessage::BlockDestroyed(to_net_cell(cell)));
+            }
+        }
+    }
+    events
+}
+
 fn broadcast(
     mut server: ResMut<RenetServer>,
     mut rep: ResMut<Replication>,
     round: Res<Round>,
     arena: Res<Arena>,
+    score: Res<Scoreboard>,
+    round_state: Res<RoundState>,
+    mut sfx: ResMut<SfxQueue>,
+    player_ids: Query<&Player>,
     players: Query<(&Player, &SimPos, Has<Dead>)>,
     new_dead: Query<&Player, Added<Dead>>,
     bombs: Query<(Entity, &Bomb)>,
     items: Query<(Entity, &Item)>,
     new_flames: Query<&Flame, Added<Flame>>,
 ) {
-    let owner_id = |b: &Bomb| players.get(b.owner).map_or(u8::MAX, |(p, ..)| p.id as u8);
-    let bomb_spawn = |e: Entity, b: &Bomb| BombSpawn {
-        id: e.to_bits(),
-        owner: owner_id(b),
-        range: b.range as u8,
-        pos: net_pos(b.pos),
-    };
-    let net_item = |e: Entity, i: &Item| NetItem {
-        id: e.to_bits(),
-        cell: to_net_cell(i.cell),
-        kind: i.kind.id() as u8,
-    };
-    let full_state = || ServerMessage::RoundStart {
-        round: round.0,
-        tiles: arena.tiles.iter().flatten().copied().collect(),
-        items: items.iter().map(|(e, i)| net_item(e, i)).collect(),
-        bombs: bombs.iter().map(|(e, b)| bomb_spawn(e, b)).collect(),
-    };
     let mut events = Vec::new();
 
     if round.is_changed() {
-        events.push(full_state());
+        events.push(round_start(round.0, &arena, &player_ids, &bombs, &items));
     } else {
         for (e, b) in &bombs {
             if !rep.bombs.contains(&e.to_bits()) {
-                events.push(ServerMessage::BombPlaced(bomb_spawn(e, b)));
+                events.push(ServerMessage::BombPlaced(bomb_spawn(&player_ids, e, b)));
             }
         }
         let flames: Vec<_> = new_flames
@@ -250,16 +398,11 @@ fn broadcast(
                 .difference(&live)
                 .map(|&id| ServerMessage::BombRemoved(id)),
         );
-        for y in 0..GRID_HEIGHT {
-            for x in 0..GRID_WIDTH {
-                let cell = IVec2::new(x, y);
-                if rep.tiles[y as usize][x as usize] == Tile::SoftBlock
-                    && arena.get(cell) != Tile::SoftBlock
-                {
-                    events.push(ServerMessage::BlockDestroyed(to_net_cell(cell)));
-                }
-            }
-        }
+        let before = Arena {
+            tiles: rep.tiles,
+            ..default()
+        };
+        events.extend(tile_events(&before, &arena));
         let live: HashSet<u64> = items.iter().map(|(e, _)| e.to_bits()).collect();
         for (e, i) in &items {
             if !rep.items.contains(&e.to_bits()) {
@@ -277,6 +420,12 @@ fn broadcast(
                 .map(|p| ServerMessage::PlayerDied(p.id as u8)),
         );
     }
+    if score.is_changed() {
+        events.push(ServerMessage::Score(score.clone()));
+    }
+    if !sfx.send.is_empty() {
+        events.push(ServerMessage::Sfx(std::mem::take(&mut sfx.send)));
+    }
     rep.tiles = arena.tiles;
     rep.bombs = bombs.iter().map(|(e, _)| e.to_bits()).collect();
     rep.items = items.iter().map(|(e, _)| e.to_bits()).collect();
@@ -284,17 +433,12 @@ fn broadcast(
     for msg in &events {
         server.broadcast_message(DefaultChannel::ReliableOrdered, encode(msg));
     }
-    // Late joiners may also have got this tick's deltas above; `RoundStart` resets them anyway.
-    for (client_id, slot) in std::mem::take(&mut rep.joining) {
-        for msg in [ServerMessage::Welcome { slot }, full_state()] {
-            server.send_message(client_id, DefaultChannel::ReliableOrdered, encode(&msg));
-        }
-    }
 
     rep.tick += 1;
     let snapshot = ServerMessage::Snapshot(Snapshot {
         round: round.0,
         tick: rep.tick,
+        time_left: round_state.time_left,
         players: players
             .iter()
             .map(|(p, pos, dead)| NetPlayer {
@@ -319,32 +463,13 @@ fn broadcast(
     server.broadcast_message(DefaultChannel::Unreliable, encode(&snapshot));
 }
 
-/// shortcut: bare auto-restart once at most one player is left; Phase 5 adds the real round loop.
-fn auto_restart(
-    mut commands: Commands,
-    time: Res<Time>,
-    players: Query<Has<Dead>, With<Player>>,
-    mut decided_for: Local<f32>,
-) {
-    let alive = players.iter().filter(|dead| !dead).count();
-    if players.iter().len() < 2 || alive > 1 {
-        *decided_for = 0.0;
-        return;
-    }
-    *decided_for += time.delta_secs();
-    if *decided_for >= RESTART_DELAY_SECS {
-        *decided_for = 0.0;
-        commands.run_system_cached(restart_round);
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
 
     #[test]
     fn seats_fill_bot_slots_then_grow_to_ten() {
-        let mut seats = vec![Seat::Bot; MIN_SEATS];
+        let mut seats = vec![Seat::Bot; 4];
         assert_eq!(claim_seat(&mut seats, 100), Some(0));
         assert_eq!(claim_seat(&mut seats, 101), Some(1));
         assert_eq!(seats[1], Seat::Remote(101));
@@ -359,5 +484,29 @@ mod tests {
         assert_eq!(seats.len(), MAX_PLAYERS);
         assert!(seats.iter().all(|s| matches!(s, Seat::Remote(_))));
         assert_eq!(claim_seat(&mut seats, 999), None);
+    }
+
+    #[test]
+    fn tile_events_distinguish_wall_drops_from_destroyed_blocks() {
+        let mut before = Arena::default();
+        before.set(IVec2::new(1, 1), Tile::SoftBlock);
+        before.set(IVec2::new(3, 1), Tile::SoftBlock);
+        before.set(IVec2::new(5, 1), Tile::HardBlock);
+        let mut after = before.clone();
+        after.set(IVec2::new(1, 1), Tile::Floor); // blown up
+        after.set(IVec2::new(3, 1), Tile::HardBlock); // crushed by a falling wall
+        after.set(IVec2::new(2, 1), Tile::HardBlock); // wall drops on floor
+        let events = tile_events(&before, &after);
+        assert_eq!(events.len(), 3);
+        assert!(
+            matches!(events[0], ServerMessage::BlockDestroyed(c) if c == to_net_cell(IVec2::new(1, 1)))
+        );
+        assert!(
+            matches!(events[1], ServerMessage::WallDropped(c) if c == to_net_cell(IVec2::new(2, 1)))
+        );
+        assert!(
+            matches!(events[2], ServerMessage::WallDropped(c) if c == to_net_cell(IVec2::new(3, 1)))
+        );
+        assert!(tile_events(&after, &after).is_empty());
     }
 }

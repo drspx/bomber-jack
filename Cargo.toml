@@ -1,11 +1,12 @@
 [package]
-name = "atomic_bomber_rust"
+name = "bomber-jack"
 version = "0.1.0"
 edition = "2024"
+license = "MIT OR Apache-2.0"
 
 [dependencies]
 # Core Engine (Latest compatible stack)
-bevy = { version = "0.20.1", features = ["dynamic_linking"] }
+bevy = { version = "0.20.1", features = ["wav"] }
 
 # Multiplayer Networking (Client/Server UDP + Netcode)
 bevy_renet = { version = "6.0.0", features = ["netcode"] }
@@ -19,6 +20,11 @@ postcard = { version = "1.1", features = ["alloc"] }
 
 # Utilities
 rand = "0.10.4"
+
+[features]
+# Fast incremental dev builds. Release/CI builds use `--no-default-features` for a self-contained binary.
+default = ["dev"]
+dev = ["bevy/dynamic_linking"]
 
 # Fast compile times during AI iteration (optimizes dependencies, keeps your code fast to build)
 [profile.dev]

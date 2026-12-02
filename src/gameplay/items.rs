@@ -5,6 +5,7 @@ use rand::seq::{IndexedRandom, SliceRandom};
 use rand::{Rng, RngExt};
 
 use super::RoundEntity;
+use super::audio::SfxQueue;
 use super::bomb::Flame;
 use super::player::{Dead, Player, SimPos};
 use super::scheme::{POWERUP_KINDS, PowerupRule, SchemeData};
@@ -283,6 +284,7 @@ pub fn pickup_items(
     scheme: Res<SchemeData>,
     items: Query<(Entity, &Item)>,
     mut players: Query<(&mut Player, &SimPos), Without<Dead>>,
+    mut sfx: ResMut<SfxQueue>,
 ) {
     let mut rng = rand::rng();
     for (entity, item) in &items {
@@ -290,7 +292,10 @@ pub fn pickup_items(
             .iter_mut()
             .find(|(_, pos)| world_to_cell(pos.cur) == item.cell)
         {
+            let before = player.diseases.mask();
             apply_powerup(&mut player, item.kind, &scheme.powerups, &mut rng);
+            let infected = player.diseases.is_sick() && player.diseases.mask() != before;
+            sfx.push(if infected { Sfx::Disease } else { Sfx::Pickup });
             commands.entity(entity).despawn();
         }
     }
@@ -303,12 +308,19 @@ pub fn tick_diseases(time: Res<Time>, mut players: Query<&mut Player>) {
 }
 
 /// Overlapping hitboxes pass curses between players.
-pub fn spread_diseases(mut players: Query<(&mut Player, &SimPos), Without<Dead>>) {
+pub fn spread_diseases(
+    mut players: Query<(&mut Player, &SimPos), Without<Dead>>,
+    mut sfx: ResMut<SfxQueue>,
+) {
     let mut pairs = players.iter_combinations_mut();
     while let Some([(mut a, pa), (mut b, pb)]) = pairs.fetch_next() {
         let d = (pa.cur - pb.cur).abs();
-        if d.x < PLAYER_HITBOX && d.y < PLAYER_HITBOX {
+        if d.x < PLAYER_HITBOX
+            && d.y < PLAYER_HITBOX
+            && a.diseases.is_sick() != b.diseases.is_sick()
+        {
             Diseases::spread(&mut a.diseases, &mut b.diseases);
+            sfx.push(Sfx::Disease);
         }
     }
 }

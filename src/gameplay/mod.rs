@@ -1,8 +1,11 @@
+pub mod audio;
 pub mod bomb;
 pub mod bots;
 pub mod grid;
 pub mod items;
+pub mod lobby;
 pub mod player;
+pub mod round;
 pub mod scheme;
 pub mod sprites;
 
@@ -16,6 +19,7 @@ use items::{Powerup, apply_powerup};
 use player::{
     Human, KEY_BINDINGS, KeyBindings, PassableBombs, Player, PlayerInput, Remote, SimPos,
 };
+use round::{RoundState, Scoreboard};
 use scheme::SchemeData;
 use sprites::{ARENA_FLOOR, ARENA_HARD, ARENA_SOFT, BomberAnim, SpriteAssets};
 
@@ -50,26 +54,58 @@ impl Default for Seats {
 #[derive(Resource, Default)]
 pub struct Round(pub u32);
 
-/// The authoritative fixed-tick simulation (local and server modes only).
+/// Menu -> lobby -> match (-> lobby after the match is decided).
+#[derive(States, Default, Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum AppState {
+    #[default]
+    Menu,
+    Lobby,
+    Match,
+}
+
+/// What this window is. Local and Host run the simulation; a Client only mirrors the server.
+#[derive(Resource, Default, Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Role {
+    #[default]
+    Local,
+    Host,
+    Client,
+}
+
+pub fn authoritative(role: Res<Role>) -> bool {
+    *role != Role::Client
+}
+
+/// Test aid: a bot drives this window's player (host slot 0, or a client's seat) and readies up.
+#[derive(Resource, Default)]
+pub struct Autopilot(pub bool);
+
+/// The authoritative fixed-tick simulation (local and host, during a match only).
 #[derive(SystemSet, Debug, Clone, PartialEq, Eq, Hash)]
 pub struct SimSet;
 
-const SCHEME_PATH: &str = "maps/classic.sch";
-
-/// `authoritative: false` (network client) keeps rendering and animation but no simulation:
-/// the world is driven by `network::client` instead.
-pub struct GameplayPlugin {
-    pub authoritative: bool,
-}
+pub struct GameplayPlugin;
 
 impl Plugin for GameplayPlugin {
     fn build(&self, app: &mut App) {
         app.insert_resource(Time::<Fixed>::from_hz(FIXED_HZ))
-            .insert_resource(load_scheme(SCHEME_PATH))
+            .init_state::<AppState>()
+            .insert_resource(load_scheme(&MatchSettings::default().map))
             .init_resource::<Arena>()
             .init_resource::<SpriteAssets>()
             .init_resource::<Seats>()
             .init_resource::<Round>()
+            .init_resource::<Role>()
+            .init_resource::<Autopilot>()
+            .init_resource::<RoundState>()
+            .init_resource::<Scoreboard>()
+            .add_plugins((audio::AudioPlugin, lobby::LobbyPlugin))
+            .configure_sets(
+                FixedUpdate,
+                SimSet
+                    .run_if(in_state(AppState::Match))
+                    .run_if(authoritative),
+            )
             .add_systems(Startup, setup_camera)
             .add_systems(
                 Update,
@@ -79,13 +115,14 @@ impl Plugin for GameplayPlugin {
                     sprites::animate_players,
                     sprites::animate_bombs,
                     sprites::animate_flames,
+                    round::animate_walls,
+                    reset_round_on_key
+                        .run_if(in_state(AppState::Match))
+                        .run_if(authoritative),
                 ),
-            );
-        if !self.authoritative {
-            return;
-        }
-        app.add_systems(Startup, start_round)
-            .add_systems(Update, reset_round_on_key)
+            )
+            .add_systems(OnEnter(AppState::Match), begin_match.run_if(authoritative))
+            .add_systems(OnExit(AppState::Match), end_match)
             .add_systems(
                 FixedUpdate,
                 (
@@ -110,6 +147,7 @@ impl Plugin for GameplayPlugin {
                         player::kill_players_in_flames,
                     )
                         .chain(),
+                    round::tick_round,
                 )
                     .chain()
                     .in_set(SimSet),
@@ -130,11 +168,12 @@ fn setup_camera(mut commands: Commands) {
     ));
 }
 
-/// Read a scheme from the asset directory, falling back to the built-in Classic layout.
-fn load_scheme(path: &str) -> SchemeData {
+/// Read a scheme from `assets/maps/`, falling back to the built-in Classic layout.
+pub fn load_scheme(map: &str) -> SchemeData {
     let full = bevy::asset::io::file::FileAssetReader::get_base_path()
         .join("assets")
-        .join(path);
+        .join("maps")
+        .join(map);
     let scheme = std::fs::read_to_string(&full)
         .map_err(|e| e.to_string())
         .and_then(|text| text.parse::<SchemeData>());
@@ -241,14 +280,24 @@ fn start_round(
     scheme: Res<SchemeData>,
     sprites: Res<SpriteAssets>,
     seats: Res<Seats>,
+    autopilot: Res<Autopilot>,
+    settings: Res<MatchSettings>,
     mut round: ResMut<Round>,
+    mut state: ResMut<RoundState>,
+    mut score: ResMut<Scoreboard>,
 ) {
     *arena = Arena::from_scheme(&scheme, &mut rand::rng());
     spawn_arena(&mut commands, &mut arena, &sprites);
     for (id, &seat) in seats.0.iter().enumerate() {
+        let seat = match seat {
+            Seat::Human(keys) if autopilot.0 && keys == KEY_BINDINGS[0] => Seat::Bot,
+            seat => seat,
+        };
         spawn_seat(&mut commands, &sprites, &scheme, id, seat);
     }
     round.0 += 1;
+    *state = RoundState::new(settings.round_secs);
+    score.outcome = None;
 }
 
 /// Despawn the current round and start a fresh one.
@@ -259,12 +308,41 @@ pub fn restart_round(
     scheme: Res<SchemeData>,
     sprites: Res<SpriteAssets>,
     seats: Res<Seats>,
+    autopilot: Res<Autopilot>,
+    settings: Res<MatchSettings>,
     round: ResMut<Round>,
+    state: ResMut<RoundState>,
+    score: ResMut<Scoreboard>,
 ) {
     for e in &round_entities {
         commands.entity(e).despawn();
     }
-    start_round(commands, arena, scheme, sprites, seats, round);
+    start_round(
+        commands, arena, scheme, sprites, seats, autopilot, settings, round, state, score,
+    );
+}
+
+/// Fresh scores and the chosen map, then the first round.
+fn begin_match(mut commands: Commands, settings: Res<MatchSettings>) {
+    info!(
+        "Match start: {} · {} s rounds · sudden death {} · first to {}",
+        settings.map, settings.round_secs, settings.sudden_death, settings.wins_needed
+    );
+    commands.insert_resource(load_scheme(&settings.map));
+    commands.insert_resource(Scoreboard::new(settings.wins_needed));
+    commands.run_system_cached(restart_round);
+}
+
+/// Leaving a match (to the lobby or the menu) clears the arena on every role.
+pub fn end_match(
+    mut commands: Commands,
+    round_entities: Query<Entity, With<RoundEntity>>,
+    mut state: ResMut<RoundState>,
+) {
+    for e in &round_entities {
+        commands.entity(e).despawn();
+    }
+    *state = RoundState::default();
 }
 
 fn reset_round_on_key(mut commands: Commands, keys: Res<ButtonInput<KeyCode>>) {

@@ -73,16 +73,16 @@ Use these prompts sequentially. Complete and test each phase before moving to th
 > - `--autopilot` is a test aid: bot AI drives the client's input over the network.
 >
 > **Open items:**
-> - `shortcut:` there's no lobby or win screen yet. The server restarts the round 3 s after ≤1 player is left alive (Phase 5).
+> - ~~`shortcut:` there's no lobby or win screen yet.~~ Fixed in Phase 5 (round loop + lobby).
 > - There is no client-side prediction, so your own player lags by about 1–3 ticks plus the buffer.
 > - The autopilot sees default stats for mirrored players, so it plays worse than server bots. In testing, P1 (an autopilot client) died early in both observed rounds.
 > - Snapshots don't carry player stats or power-ups, so clients can't show a power-up HUD yet. Mirrored bombs may have a placeholder owner.
-> - The server is a spectator only. There's no "host plays" mode; the Phase 5 "Host a game" lobby needs a local seat on the server.
+> - ~~The server is a spectator only.~~ Fixed in Phase 5: the host plays as P1 (`--server` keeps that behaviour; 9 seats remain for clients).
 > - A client that's killed instead of quitting keeps its seat until the netcode timeout runs out. Late clients take a new seat until then.
 > - A keyboard client uses only the P1 bindings (Arrows/Space/Enter), and there's one keyboard player per client.
 > - Keyboard play over the network was never driven by real keystrokes (the terminal lacks Accessibility permission). It was only checked by launching it. All networked gameplay checks used `--autopilot`.
 > - There's no automated end-to-end network test. Unit tests cover the protocol round-trip, seat assignment, input latching, the jitter buffer and snapshot apply.
-> - Clients get no dedicated events for kicks, punches, item pickups or disease infections. Phase 5 audio will need new `ServerMessage` variants for these, or must infer them from existing events.
+> - ~~Clients get no dedicated events for kicks, punches, item pickups or disease infections.~~ Fixed in Phase 5 (`ServerMessage::Sfx`).
 > - Encryption is off (renet `Unsecure` auth), which is fine for LAN/localhost only.
 
 **Command:** *"Read `INIT.md`, `ARCHITECTURE.md`, and `Cargo.toml`. Execute **Phase 4**:"*
@@ -96,6 +96,55 @@ Use these prompts sequentially. Complete and test each phase before moving to th
 ---
 
 ## Phase 5: 10-Player Lobby UI, Sudden Death & Audio Polish
+
+> **Status: Done** (branch `phase-5-lobby-polish`). Running:
+> - `cargo run`: main menu (Local game / Host a game on a port / Join an `ip[:port]` / Quit).
+> - CLI shortcuts skip the menu: `--local`, `--server [port]` or `--client <ip[:port]>`.
+> - Test and tuning flags: `--autopilot` (bot AI drives P1 and auto-readies after 5 s in the lobby), `--round-secs N` (N ≥ 10) and `--wins N` (local/server only).
+>
+> **What was built:**
+> - Runtime `AppState { Menu, Lobby, Match }` and `Role { Local, Host, Client }` replace the compile-time `authoritative` flag. Renet server/client resources are inserted and removed at runtime, so Leave returns to the menu.
+> - **Lobby** (`src/gameplay/lobby.rs`, `src/ui/lobby.rs`):
+>   - Shows up to 10 seats, each with a tinted bomber preview, kind (host/local/network/bot) and ready flag.
+>   - The host (or local player) cycles map (every `.sch` in `assets/maps/`), round time (1:00/1:30/2:00/3:00/4:00/5:00), Sudden Death on/off, wins needed (1/2/3/5) and seat count (2–10). Bots fill the empty seats.
+>   - Ready with the button or Enter. Once every human is ready, a 3 s countdown starts the match.
+>   - The server publishes `ServerMessage::Lobby(LobbyInfo)` whenever the roster or settings change.
+> - **Host plays:** "Host a game" / `--server` seats the host as P1 with the P1 keyboard bindings. Clients take the remaining seats.
+> - **Round loop** (`src/gameplay/round.rs`), authoritative only:
+>   - Owns the round clock, Sudden Death and the outcome.
+>   - When everyone remaining dies within 0.15 s of the last death, the round is a draw (no point awarded). Otherwise the last bomber standing wins once that window has passed.
+>   - First to N wins takes the match. Next round after 3 s; back to the lobby 6 s after the match is decided.
+>   - Replaces the Phase 4 `auto_restart`. Local mode uses the same loop.
+> - **Sudden Death:**
+>   - At 60 s left, hard walls drop in an inward clockwise spiral starting at the top-left interior cell, one every 0.4 s. Existing pillars are skipped without using a step.
+>   - Each drop crushes players, bombs and items on its tile. Clients get `ServerMessage::WallDropped(cell)` and play a falling-wall animation.
+>   - Interpretation: Sudden Death never starts in the first 15 s of a round (`SUDDEN_DEATH_GRACE_SECS`), so with 1:00 rounds it starts at 0:45. Without this, the first wall landed on the P1 spawn at t=0 and P1 never won a round in testing.
+>   - A HURRY UP banner and the "SUDDEN DEATH" HUD label announce it.
+>   - When the clock hits 0:00 with two or more bombers alive, the round is a draw.
+> - **HUD and overlay:** Score chips, "first to N" and the round clock on the top bar (the clock comes from `Snapshot.time_left`). Win/draw overlay with the ranked scoreboard, from `ServerMessage::Score(ScoreInfo)`.
+> - **Audio** (`src/gameplay/audio.rs`):
+>   - `tools/audio/make_sfx.sh` synthesizes 15 placeholder WAVs into `assets/audio/` with ffmpeg `aevalsrc`. No sampled or ripped audio.
+>   - The sim pushes `Sfx` events (kick, punch, throw, grab, pickup, disease, wall drop, hurry up) that the server forwards as `ServerMessage::Sfx`. Bomb drop, fuse hiss (a quiet loop per bomb), explosion, death and the round jingle are inferred locally from the existing replicated events.
+> - **Camera shake:** Trauma-based and client-side only. Single explosions don't shake; several in quick succession (a chain) add trauma that decays.
+> - **Protocol:** `PROTOCOL_ID` bumped to `0xA70B_0005`. New `ClientMessage::Ready` and the `ServerMessage::{Lobby, Score, WallDropped, Sfx}` variants, all with postcard round-trip tests.
+>
+> **Verification:**
+> - The menu was checked by launching `cargo run` and OCR-reading a window screenshot (synthetic clicks and keys are blocked: no Accessibility permission). The menu/lobby flow was driven with CLI shortcuts plus `--autopilot`.
+> - Networked run: `cargo run -- --server --autopilot --round-secs 60 --wins 2` plus 2× `cargo run -- --client 127.0.0.1 --autopilot`.
+> - Windows were captured with `screencapture -l<id>` every ~2 s through several full lobby → match → round win → match win → lobby cycles. Lobby rosters, ready flags, HUD clocks and overlays matched across all three windows.
+> - Per-tile sampling of the screenshots showed identical Sudden Death wall spirals on all windows (±1 wall from the ~0.3 s capture offset). A draw occurred and showed "DRAW!" on every window.
+>
+> **Open items:**
+> - Mouse clicks, text entry and keyboard play in the menu and lobby were never driven by real input (no Accessibility permission). They're only covered by the CLI/autopilot paths above and by unit tests of the setting/roster logic.
+> - Long default-length (3:00) matches weren't soak-tested; all networked runs used `--round-secs 60` to reach Sudden Death quickly.
+> - The fuse hiss is a fixed-volume loop per bomb. With many bombs it gets louder; there's no mixer or volume setting, and no music or announcer lines.
+> - Lobby slots aren't compacted. A client that leaves frees its seat for a bot, and the next joiner reuses the lowest free slot, so colours can shuffle between matches.
+> - A client joining mid-match takes over a bot seat (or a new seat) in the running round straight away. This path wasn't exercised in the Phase 5 test runs (clients joined in the lobby).
+> - Kicking players from the lobby and changing the host's name or colour aren't supported. Players are named P1–P10.
+> - There's no in-match menu or "leave" key. To leave a running match, close the window. Clients that lose the server return to the menu, or exit when they were launched with `--client`.
+> - The Phase 1 debug key `R` (restart round, local/host only) is still active in matches. It doesn't award points, but it can interrupt a round in a networked match.
+> - The sound effects are deliberately crude placeholders, like the sprites.
+> - The Phase 4 open items not marked fixed above still apply (no client-side prediction, no power-up HUD on clients, unencrypted transport, killed clients keep their seat until timeout).
 
 **Command:** *"Read `INIT.md`, `ARCHITECTURE.md`, and `GAME_RULES.md`. Execute **Phase 5**:"*
 

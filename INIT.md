@@ -16,9 +16,12 @@ Welcome, AI Developer. Before writing any code, read the specification files in 
 
 ## Current Status & Handoff Notes
 
-- **Phase 1:** Done. **Phase 2:** Done with placeholder art; the FLUX.2 art pass is deferred (see `PROMPTS.md`). **Phase 3:** Done (see `PROMPTS.md` for interpretations and open items). **Phase 4:** Done (see `PROMPTS.md` for its open items, to be fixed later). **Phase 5:** Next.
+- **Phase 1:** Done. **Phase 2:** Done with placeholder art; the FLUX.2 art pass is deferred (see `PROMPTS.md`). **Phase 3:** Done (see `PROMPTS.md` for interpretations and open items). **Phase 4:** Done (see `PROMPTS.md` for its open items, to be fixed later). **Phase 5:** Done (lobby, Sudden Death, round loop, audio; see `PROMPTS.md` for interpretations and open items). All listed phases are complete; the remaining work is the open items.
 - **Code map:** `src/shared.rs` holds constants, `Tile`/`Dir` and `cell_to_world`/`world_to_cell`. `src/gameplay/` contains:
-  - `mod.rs`: plugin wiring, `load_scheme`, `start_round` (applies `-P` born-with), `Seats` (`Human`/`Bot`/`Remote` per player slot), `Round`, `SimSet`. `GameplayPlugin { authoritative: false }` (client) only renders.
+  - `mod.rs`: plugin wiring, `AppState { Menu, Lobby, Match }`, `Role { Local, Host, Client }` (the `authoritative()` run condition gates the sim), `load_scheme`, `start_round` (applies `-P` born-with), `Seats` (`Human`/`Bot`/`Remote` per player slot), `Round`, `SimSet`.
+  - `round.rs`: round clock, Sudden Death spiral, 0.15 s draw window, `Scoreboard` (best-of-N), round/match transitions.
+  - `lobby.rs`: `LobbyState` (ready set, countdown), bot seat filling, `LobbyInfo` publishing, map listing.
+  - `audio.rs`: `SfxQueue`/`Sfx` → sound playback (WAVs from `tools/audio/make_sfx.sh`), inferred sounds, camera shake.
   - `scheme.rs`: `SchemeData`. `powerups[0..13]` already holds the `-P` weights and born-with/forbid flags.
   - `grid.rs`: `Arena::from_scheme`, explosions as `FlameCell`/`FlamePart`.
   - `player.rs`: `Player` stats and effective speed/range/fuse, per-entity `PlayerInput` (written by `Human` keyboard bindings in `Update` or by bots in `FixedUpdate`), movement.
@@ -26,13 +29,25 @@ Welcome, AI Developer. Before writing any code, read the specification files in 
   - `items.rs`: `Powerup` (ids = `-P` ids = `items_sheet.png` indices), `roll_drop`, `apply_powerup`, `Diseases` (timer, contagion).
   - `bots.rs`: BFS bots that flee blast zones, bomb crates/enemies when an escape exists, and collect items.
   - `sprites.rs`: `SpriteAssets` atlas handles (incl. the 48x48 `items_sheet.png`) plus the animation systems. Diseased players flash green.
-- **Network:** The protocol types (`ClientInput`, `ServerMessage`, `Snapshot`) and `encode`/`decode` are in `src/shared.rs`. `src/network/mod.rs` parses the CLI into `NetMode`.
+- **UI:** `src/ui/` (`menu.rs`, `lobby.rs`, `hud.rs`) is Bevy UI rebuilt from resources on change; buttons emit a `UiAction` event handled in `ui/mod.rs`.
+- **Network:** The protocol types (`ClientInput`, `ServerMessage`, `Snapshot`) and `encode`/`decode` are in `src/shared.rs`. `src/network/mod.rs` parses the CLI into `Launch`/`NetMode` and starts local/host/client sessions at runtime (renet resources are inserted on Host/Join and removed on Leave).
   - `server.rs`: seat claiming, maps `ClientInput` onto `Remote` → `PlayerInput` before `SimSet`, and diffs state into events after it.
   - `client.rs`: mirrors the world from events, plus a snapshot jitter buffer.
   - Net ids are the server's `Entity::to_bits()`.
 - **Simulation:** Runs in `FixedUpdate` at 60 Hz. Player transforms are interpolated in `Update` from `SimPos { prev, cur }`, and bomb transforms from `Bomb { prev, pos }`.
-- **Running:** Start the game with `cargo run`. The bare `target/debug` binary fails because of Bevy `dynamic_linking`. Multiplayer: `cargo run -- --server [port]` and `cargo run -- --client 127.0.0.1:5000 [--autopilot]`.
-- **Checks:** Keep `cargo clippy --all-targets`, `cargo fmt --check` and `cargo test` clean.
+- **Running:** Start the game with `cargo run` (main menu). The bare `target/debug` binary fails because of Bevy `dynamic_linking` (enabled by the default `dev` feature; release/CI builds use `--no-default-features`). Shortcuts that skip the menu: `cargo run -- --local`, `cargo run -- --server [port]`, `cargo run -- --client 127.0.0.1:5000`. Test/tuning flags: `--autopilot`, `--round-secs N`, `--wins N`.
+- **Audio:** Regenerate the placeholder SFX with `tools/audio/make_sfx.sh` (needs ffmpeg).
+- **Controls:**
+  - In play: P1 uses Arrows/Space/Enter, P2 uses WASD/LShift/Tab.
+  - Menu: click the buttons. Click a field (or press Tab to switch fields) to type a port or address. Enter hosts or joins from the focused field, Esc unfocuses.
+  - Lobby: Enter toggles ready, Esc leaves. The host changes settings by clicking them.
+  - Match: `R` restarts the current round. It's a debug key that works on the local/host side only, and doesn't change the score.
+- **Visual verification without Accessibility permission:** Synthetic keys and clicks are blocked. Drive the game with CLI flags + `--autopilot` instead, e.g. `--server --autopilot --round-secs 60 --wins 2` plus `--client 127.0.0.1 --autopilot` clients. To capture a window:
+  - Find its id with a Swift `CGWindowListCopyWindowInfo` snippet (owner `bomber-jack`, title starting with `Bomber Jack`).
+  - Bring it to the front with `NSRunningApplication(processIdentifier:).activate`, then run `screencapture -x -o -l<id>`.
+  - If images can't be viewed directly, read them with a Swift Vision (`VNRecognizeTextRequest`) OCR snippet, or sample per-tile colours. The arena is 17×13 tiles of 56 px below a 32 px title bar, ×2 on Retina displays.
+  - The server logs `Round over: …` for every outcome, which is useful for triggering captures.
+- **Checks:** Keep `cargo clippy --all-targets`, `cargo fmt --check`, `cargo test` and `cargo build --release` clean.
 - **Sprite sheets:** Must be 8-bit RGBA (`magick ... -depth 8 PNG32:out.png`). 16-bit PNGs load as linear textures and look washed out.
 - **Flame rotation:** Bevy rotation is counter-clockwise, and the flame tip art points right.
 - **Git:** This is a personal repo. Commit with the repo-local identity `drspx <76571284+drspx@users.noreply.github.com>`, never a work email. Work on a branch per phase (`phase-N-...`) and open a PR into `master`.

@@ -5,6 +5,7 @@ use rand::Rng;
 use rand::seq::IndexedRandom;
 
 use super::RoundEntity;
+use super::audio::SfxQueue;
 use super::grid::{Arena, FlameCell, FlamePart, propagate_explosion};
 use super::items::{Disease, roll_drop, spawn_item};
 use super::player::{Dead, PassableBombs, Player, PlayerInput, SimPos, hitbox_cells};
@@ -204,6 +205,7 @@ pub fn player_actions(
     mut bombs: Query<(Entity, &mut Bomb)>,
     mut players: Query<(Entity, &Player, &SimPos, &mut PlayerInput), Without<Dead>>,
     mut passables: Query<(&SimPos, &mut PassableBombs)>,
+    mut sfx: ResMut<SfxQueue>,
 ) {
     let mut placed: Vec<Bomb> = Vec::new();
     for (e, player, pos, mut input) in &mut players {
@@ -219,6 +221,7 @@ pub fn player_actions(
             if let Some((_, mut b)) = carried {
                 b.pos = cell_to_world(cell);
                 b.motion = launch(cell, player.facing, THROW_TILES);
+                sfx.push(Sfx::Throw);
             } else if let Some((_, mut b)) = bombs.iter_mut().find(
                 |(_, b)| matches!(b.motion, BombMotion::Sliding { kicker, .. } if kicker == e),
             ) {
@@ -229,11 +232,13 @@ pub fn player_actions(
                 .find(|(_, b)| player.grab && b.is_stationary_at(cell))
             {
                 b.motion = BombMotion::Carried { by: e };
+                sfx.push(Sfx::Grab);
             } else if let Some((_, mut b)) = bombs.iter_mut().find(|(_, b)| {
                 player.punch && b.is_stationary_at(cell + player.facing.grid_delta())
             }) {
                 let from = world_to_cell(b.pos);
                 b.motion = launch(from, player.facing, PUNCH_TILES);
+                sfx.push(Sfx::Punch);
             } else if player.spooge && bombs.iter().any(|(_, b)| b.cell() == Some(cell)) {
                 spooge = true;
             } else if player.trigger
@@ -311,6 +316,7 @@ pub fn player_actions(
 pub fn kick_bombs(
     mut bombs: Query<(Entity, &mut Bomb)>,
     players: Query<(Entity, &Player, &SimPos, &PlayerInput, &PassableBombs), Without<Dead>>,
+    mut sfx: ResMut<SfxQueue>,
 ) {
     for (e, player, pos, input, passable) in &players {
         if !player.kick || input.dir.is_none() {
@@ -327,6 +333,7 @@ pub fn kick_bombs(
         for (be, mut bomb) in &mut bombs {
             if bomb.is_stationary_at(ahead) && !passable.0.contains(&be) {
                 bomb.motion = BombMotion::Sliding { dir, kicker: e };
+                sfx.push(Sfx::Kick);
             }
         }
     }
