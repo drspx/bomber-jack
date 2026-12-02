@@ -16,14 +16,17 @@ Welcome, AI Developer. Before writing any code, read the specification files in 
 
 ## Current Status & Handoff Notes
 
-- **Phase 1:** Done. **Phase 2:** Done with placeholder art; the FLUX.2 art pass is deferred (see `PROMPTS.md`). **Phase 3:** Next.
+- **Phase 1:** Done. **Phase 2:** Done with placeholder art; the FLUX.2 art pass is deferred (see `PROMPTS.md`). **Phase 3:** Done (see `PROMPTS.md` for interpretations and open items). **Phase 4:** Next.
 - **Code map:** `src/shared.rs` holds constants, `Tile`/`Dir` and `cell_to_world`/`world_to_cell`. `src/gameplay/` contains:
-  - `mod.rs`: plugin wiring, `load_scheme`, `start_round`, `LOCAL_PLAYERS`.
+  - `mod.rs`: plugin wiring, `load_scheme`, `start_round` (applies `-P` born-with), `LOCAL_PLAYERS` / `BOT_PLAYERS`.
   - `scheme.rs`: `SchemeData`. `powerups[0..13]` already holds the `-P` weights and born-with/forbid flags.
   - `grid.rs`: `Arena::from_scheme`, explosions as `FlameCell`/`FlamePart`.
-  - `player.rs`, `bomb.rs`: movement and bomb simulation.
-  - `sprites.rs`: `SpriteAssets` atlas handles plus the animation systems. Add the `items_sheet.png` atlas here (48x48, 13x1, index = powerup id).
-- **Simulation:** Runs in `FixedUpdate` at 60 Hz. Player transforms are interpolated in `Update` from `SimPos { prev, cur }`.
+  - `player.rs`: `Player` stats and effective speed/range/fuse, per-entity `PlayerInput` (written by `Human` keyboard bindings in `Update` or by bots in `FixedUpdate`), movement.
+  - `bomb.rs`: `Bomb` with `BombMotion` (`Stationary`/`Sliding`/`Airborne`/`Carried`), `player_actions` (Bomb/Action buttons), kick, fuses, detonation and item drops.
+  - `items.rs`: `Powerup` (ids = `-P` ids = `items_sheet.png` indices), `roll_drop`, `apply_powerup`, `Diseases` (timer, contagion).
+  - `bots.rs`: BFS bots that flee blast zones, bomb crates/enemies when an escape exists, and collect items.
+  - `sprites.rs`: `SpriteAssets` atlas handles (incl. the 48x48 `items_sheet.png`) plus the animation systems. Diseased players flash green.
+- **Simulation:** Runs in `FixedUpdate` at 60 Hz. Player transforms are interpolated in `Update` from `SimPos { prev, cur }`, and bomb transforms from `Bomb { prev, pos }`.
 - **Running:** Start the game with `cargo run`. The bare `target/debug` binary fails because of Bevy `dynamic_linking`.
 - **Checks:** Keep `cargo clippy --all-targets`, `cargo fmt --check` and `cargo test` clean.
 - **Sprite sheets:** Must be 8-bit RGBA (`magick ... -depth 8 PNG32:out.png`). 16-bit PNGs load as linear textures and look washed out.

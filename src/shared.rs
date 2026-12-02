@@ -27,6 +27,22 @@ pub const CHAIN_REACTION_DELAY_SECS: f32 = 0.05;
 
 pub const MAX_PLAYERS: usize = 10;
 
+pub const ITEM_DROP_CHANCE: f64 = 0.35;
+/// Fresh items survive the explosion that uncovered them.
+pub const ITEM_GRACE_SECS: f32 = FLAME_DURATION_SECS;
+pub const SKATE_STEP_TILES: f32 = 0.75;
+
+pub const KICK_SPEED_TILES: f32 = 8.0;
+pub const PUNCH_TILES: u32 = 3;
+pub const THROW_TILES: u32 = 4;
+/// Flight speed of punched/thrown bombs.
+pub const AIR_SPEED_TILES: f32 = 12.0;
+
+pub const DISEASE_SECS: f32 = 12.0;
+pub const HYPER_SPEED_TILES: f32 = 11.0;
+pub const SLOTH_SPEED_TILES: f32 = 2.0;
+pub const SHORT_FUSE_SECS: f32 = 1.0;
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Default)]
 pub enum Tile {
     #[default]
@@ -62,6 +78,15 @@ impl Dir {
         Vec2::new(d.x as f32, -d.y as f32)
     }
 
+    pub fn opposite(self) -> Dir {
+        match self {
+            Dir::Up => Dir::Down,
+            Dir::Down => Dir::Up,
+            Dir::Left => Dir::Right,
+            Dir::Right => Dir::Left,
+        }
+    }
+
     pub fn is_horizontal(self) -> bool {
         matches!(self, Dir::Left | Dir::Right)
     }
@@ -69,6 +94,14 @@ impl Dir {
 
 pub fn in_bounds(cell: IVec2) -> bool {
     cell.x >= 0 && cell.y >= 0 && cell.x < GRID_WIDTH && cell.y < GRID_HEIGHT
+}
+
+/// Wrap a cell into the playable interior (thrown bombs fly off one edge and in at the other).
+pub fn wrap_interior(cell: IVec2) -> IVec2 {
+    IVec2::new(
+        (cell.x - 1).rem_euclid(GRID_WIDTH - 2) + 1,
+        (cell.y - 1).rem_euclid(GRID_HEIGHT - 2) + 1,
+    )
 }
 
 /// World-space center of a grid cell. The grid is centered on the origin.

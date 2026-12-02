@@ -36,7 +36,7 @@ Use these prompts sequentially. Complete and test each phase before moving to th
 
 ## Phase 3: Power-Ups, Bomb Physics & Skull Diseases
 
-> **Status: Next.**
+> **Status: Done** (branch `phase-3-powerups`). All 13 item kinds drop, render and apply. Bombs have `Stationary`/`Sliding`/`Airborne`/`Carried` states, and all 7 curses work with contagion and curing. There are 2 shared-keyboard players (P1: Arrows + Space bomb + Enter action; P2: WASD + Left Shift bomb + Tab action) plus 2 bots. Interpretations: Jelly, Spooge and Trigger are mutually exclusive (picking one drops the others). Spooge fires when Bomb is pressed again while standing on a bomb. Thrown and punched bombs wrap around the arena edges, and Jelly bombs bounce back when kicked or in a random direction when landing on an occupied tile. Airborne bombs keep their fuse running but only explode once landed. **Open items:** `-P` `override_value` is parsed but not applied. Bots are basic and still die to chain reactions fairly often. There is no HUD for a player's current power-ups.
 
 **Command:** *"Read `INIT.md`, `GAME_RULES.md`, and `SCH_PARSER_SPEC.md`. Execute **Phase 3**:"*
 

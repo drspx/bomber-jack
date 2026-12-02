@@ -4,12 +4,15 @@ use std::f32::consts::{FRAC_PI_2, PI};
 
 use bevy::prelude::*;
 
-use super::bomb::{Bomb, Flame};
+use super::bomb::{Bomb, BombMotion, Flame};
 use super::grid::FlamePart;
+use super::items::Powerup;
 use super::player::{Dead, Player, SimPos};
+use super::scheme::POWERUP_KINDS;
 use crate::shared::*;
 
 const FRAME: u32 = 64;
+const ITEM_FRAME: u32 = 48;
 
 pub const ARENA_FLOOR: usize = 0;
 pub const ARENA_HARD: usize = 1;
@@ -40,20 +43,23 @@ pub struct SpriteAssets {
     pub bomber_layout: Handle<TextureAtlasLayout>,
     pub fx: Handle<Image>,
     pub fx_layout: Handle<TextureAtlasLayout>,
+    pub items: Handle<Image>,
+    pub items_layout: Handle<TextureAtlasLayout>,
 }
 
 impl FromWorld for SpriteAssets {
     fn from_world(world: &mut World) -> Self {
         let server = world.resource::<AssetServer>();
-        let (arena, bomber, fx) = (
+        let (arena, bomber, fx, items) = (
             server.load("sprites/arena_classic.png"),
             server.load("sprites/bomber_base.png"),
             server.load("sprites/fx_sheet.png"),
+            server.load("sprites/items_sheet.png"),
         );
         let mut layouts = world.resource_mut::<Assets<TextureAtlasLayout>>();
-        let mut grid = |cols, rows| {
+        let mut grid = |frame, cols, rows| {
             layouts.add(TextureAtlasLayout::from_grid(
-                UVec2::splat(FRAME),
+                UVec2::splat(frame),
                 cols,
                 rows,
                 None,
@@ -61,12 +67,14 @@ impl FromWorld for SpriteAssets {
             ))
         };
         Self {
-            arena_layout: grid(3, 1),
-            bomber_layout: grid(BOMBER_COLS as u32, 6),
-            fx_layout: grid(FX_COLS as u32, 4),
+            arena_layout: grid(FRAME, 3, 1),
+            bomber_layout: grid(FRAME, BOMBER_COLS as u32, 6),
+            fx_layout: grid(FRAME, FX_COLS as u32, 4),
+            items_layout: grid(ITEM_FRAME, POWERUP_KINDS as u32, 1),
             arena,
             bomber,
             fx,
+            items,
         }
     }
 }
@@ -91,6 +99,12 @@ impl SpriteAssets {
     pub fn bomber(&self, player_id: usize) -> Sprite {
         let mut sprite = Self::sprite(&self.bomber, &self.bomber_layout, 0);
         sprite.color = PLAYER_COLORS[player_id];
+        sprite
+    }
+
+    pub fn item(&self, kind: Powerup) -> Sprite {
+        let mut sprite = Self::sprite(&self.items, &self.items_layout, kind.id());
+        sprite.custom_size = Some(Vec2::splat(ITEM_FRAME as f32));
         sprite
     }
 
@@ -155,6 +169,15 @@ pub fn animate_players(
 ) {
     let dt = time.delta_secs();
     for (player, pos, dead, mut anim, mut sprite, mut vis) in &mut players {
+        // Diseased players flash a sickly green.
+        let sick = !dead
+            && player.diseases.is_sick()
+            && ((time.elapsed_secs() * 8.0) as u32).is_multiple_of(2);
+        sprite.color = if sick {
+            Color::srgb(0.4, 1.0, 0.2)
+        } else {
+            PLAYER_COLORS[player.id]
+        };
         let Some(atlas) = sprite.texture_atlas.as_mut() else {
             continue;
         };
@@ -185,10 +208,26 @@ pub fn animate_players(
     }
 }
 
-/// Fuse pulse: frame rate and scale throb speed up as the fuse burns down.
-pub fn animate_bombs(mut bombs: Query<(&Bomb, &mut Sprite, &mut Transform)>) {
+/// Position (interpolated, lifted when airborne/carried) plus a fuse pulse whose frame rate and
+/// scale throb speed up as the fuse burns down. Remote (Trigger) bombs pulse by age instead.
+pub fn animate_bombs(
+    fixed: Res<Time<Fixed>>,
+    mut bombs: Query<(&Bomb, &mut Sprite, &mut Transform)>,
+) {
+    let alpha = fixed.overstep_fraction();
     for (bomb, mut sprite, mut tf) in &mut bombs {
-        let elapsed = (BOMB_FUSE_SECS - bomb.fuse).max(0.0);
+        let (lift, z) = match bomb.motion {
+            BombMotion::Carried { .. } => (40.0, 5.0),
+            BombMotion::Airborne { .. } => (bomb.height(), 5.0),
+            _ => (0.0, 2.0),
+        };
+        let p = bomb.prev.lerp(bomb.pos, alpha) + Vec2::Y * lift;
+        tf.translation = p.extend(z);
+        let elapsed = if bomb.fuse.is_finite() {
+            (BOMB_FUSE_SECS - bomb.fuse).max(0.0)
+        } else {
+            bomb.age % 1.0
+        };
         let phase = elapsed * (5.0 + elapsed * 5.0);
         if let Some(atlas) = sprite.texture_atlas.as_mut() {
             atlas.index = FX_BOMB_ROW * FX_COLS + phase as usize % FX_FRAMES;

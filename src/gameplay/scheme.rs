@@ -31,11 +31,11 @@ pub struct SchemeSpawn {
     pub team: u8,
 }
 
-// Item drops and starting inventory are applied in Phase 3.
-#[allow(dead_code)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct PowerupRule {
     pub born_with: u8,
+    // shortcut: parsed but not applied (spec leaves its meaning vague); wire up when a scheme needs it.
+    #[allow(dead_code)]
     pub override_value: i8,
     pub forbid: bool,
     pub weight: u32,

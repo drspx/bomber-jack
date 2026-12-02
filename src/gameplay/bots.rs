@@ -1,0 +1,193 @@
+//! Basic AI bots for local testing: flee blast zones, bomb soft blocks or nearby enemies when an
+//! escape route exists, collect items, otherwise wander.
+
+use std::collections::{HashMap, HashSet, VecDeque};
+
+use bevy::prelude::*;
+use rand::RngExt;
+
+use super::bomb::{Bomb, Flame};
+use super::grid::{Arena, propagate_explosion};
+use super::items::{Disease, Item};
+use super::player::{Dead, Player, PlayerInput, SimPos, hitbox_cells};
+use crate::shared::*;
+
+#[derive(Component, Default)]
+pub struct Bot {
+    wander: Option<IVec2>,
+}
+
+/// Breadth-first search over `walkable` cells. Returns the first step from `start` toward the
+/// nearest cell satisfying `goal` (`start` itself if it already does).
+fn first_step(
+    start: IVec2,
+    walkable: impl Fn(IVec2) -> bool,
+    goal: impl Fn(IVec2) -> bool,
+) -> Option<IVec2> {
+    let mut first: HashMap<IVec2, IVec2> = HashMap::from([(start, start)]);
+    let mut queue = VecDeque::from([start]);
+    while let Some(c) = queue.pop_front() {
+        if goal(c) {
+            return first.get(&c).copied();
+        }
+        for d in Dir::ALL {
+            let n = c + d.grid_delta();
+            if !first.contains_key(&n) && walkable(n) {
+                let step = if c == start { n } else { first[&c] };
+                first.insert(n, step);
+                queue.push_back(n);
+            }
+        }
+    }
+    None
+}
+
+/// Direction that moves a player at `pos` (in `cell`) toward `next`, first re-centering on the
+/// lane so turns don't snag on pillar corners.
+fn steer(pos: Vec2, cell: IVec2, next: IVec2) -> Option<Dir> {
+    const SLACK: f32 = 5.0;
+    let off = pos - cell_to_world(cell);
+    let toward_center = |axis_x: bool| {
+        let o = if axis_x { off.x } else { off.y };
+        (o.abs() > SLACK).then_some(match (axis_x, o > 0.0) {
+            (true, true) => Dir::Left,
+            (true, false) => Dir::Right,
+            (false, true) => Dir::Down,
+            (false, false) => Dir::Up,
+        })
+    };
+    let step = next - cell;
+    if step == IVec2::ZERO {
+        return toward_center(off.x.abs() > off.y.abs());
+    }
+    let dir = Dir::ALL.into_iter().find(|d| d.grid_delta() == step)?;
+    toward_center(!dir.is_horizontal()).or(Some(dir))
+}
+
+pub fn bot_think(
+    arena: Res<Arena>,
+    bombs: Query<&Bomb>,
+    flames: Query<&Flame>,
+    items: Query<&Item>,
+    players: Query<(Entity, &SimPos), (With<Player>, Without<Dead>)>,
+    mut bots: Query<(Entity, &Player, &SimPos, &mut PlayerInput, &mut Bot), Without<Dead>>,
+) {
+    let grounded: Vec<(IVec2, &Bomb)> = bombs.iter().filter_map(|b| Some((b.cell()?, b))).collect();
+    let fire: HashSet<IVec2> = flames.iter().map(|f| f.cell).collect();
+    let mut danger = fire.clone();
+    for &(cell, b) in &grounded {
+        danger.extend(
+            propagate_explosion(&arena, cell, b.range)
+                .cells
+                .iter()
+                .map(|f| f.cell),
+        );
+    }
+    let item_cells: HashSet<IVec2> = items.iter().map(|i| i.cell).collect();
+    let mut rng = rand::rng();
+
+    for (me, player, pos, mut input, mut bot) in &mut bots {
+        let cell = world_to_cell(pos.cur);
+        let walkable = |c: IVec2| {
+            arena.get(c) == Tile::Floor
+                && !fire.contains(&c)
+                && (c == cell || !grounded.iter().any(|&(bc, _)| bc == c))
+        };
+        let safe = |c: IVec2| walkable(c) && !danger.contains(&c);
+        let enemies: Vec<IVec2> = players
+            .iter()
+            .filter(|&(e, _)| e != me)
+            .map(|(_, p)| world_to_cell(p.cur))
+            .collect();
+        let next_to_soft = |c: IVec2| {
+            Dir::ALL
+                .iter()
+                .any(|d| arena.get(c + d.grid_delta()) == Tile::SoftBlock)
+        };
+
+        // Flames hit the whole hitbox, so any overlapped danger cell counts.
+        let next = if hitbox_cells(pos.cur).any(|c| danger.contains(&c)) {
+            first_step(cell, walkable, |c| !danger.contains(&c))
+        } else {
+            let own: Vec<&Bomb> = bombs.iter().filter(|b| b.owner == me).collect();
+            if player.trigger && own.iter().any(|b| b.cell().is_some()) {
+                input.action = true;
+            }
+            let centered = pos.cur.distance(cell_to_world(cell)) < 8.0;
+            let enemy_close = enemies.iter().any(|e| {
+                let d = (*e - cell).abs();
+                (d.x == 0 || d.y == 0) && d.x + d.y <= 2
+            });
+            let bomb_here = (next_to_soft(cell) || enemy_close)
+                && (own.len() as u32) < player.max_bombs
+                && !player.diseases.has(Disease::Constipation)
+                && {
+                    let blast: HashSet<IVec2> =
+                        propagate_explosion(&arena, cell, player.bomb_range())
+                            .cells
+                            .iter()
+                            .map(|f| f.cell)
+                            .collect();
+                    first_step(cell, walkable, |c| {
+                        !danger.contains(&c) && !blast.contains(&c)
+                    })
+                    .is_some()
+                };
+            // Center on the tile first, then drop the bomb.
+            input.bomb |= bomb_here && centered;
+            bomb_here
+                .then_some(cell)
+                .or_else(|| first_step(cell, safe, |c| item_cells.contains(&c)))
+                .or_else(|| first_step(cell, safe, |c| c != cell && next_to_soft(c)))
+                .or_else(|| {
+                    first_step(cell, safe, |c| {
+                        c != cell && enemies.iter().any(|e| (*e - c).abs().element_sum() == 1)
+                    })
+                })
+                .or_else(|| {
+                    if bot.wander.is_none_or(|w| w == cell) {
+                        let w = IVec2::new(
+                            rng.random_range(1..GRID_WIDTH - 1),
+                            rng.random_range(1..GRID_HEIGHT - 1),
+                        );
+                        bot.wander = Some(w);
+                    }
+                    let target = bot.wander?;
+                    let step = first_step(cell, safe, |c| c == target);
+                    if step.is_none() {
+                        bot.wander = None;
+                    }
+                    step
+                })
+        };
+        input.dir = next.and_then(|n| steer(pos.cur, cell, n));
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn bfs_finds_first_step_around_walls() {
+        // Wall column at x=4 except a gap at y=5.
+        let walkable = |c: IVec2| in_bounds(c) && (c.x != 4 || c.y == 5);
+        let step = first_step(IVec2::new(3, 3), walkable, |c| c == IVec2::new(6, 3));
+        assert_eq!(step, Some(IVec2::new(3, 4)));
+        assert_eq!(
+            first_step(IVec2::new(3, 3), walkable, |c| c == IVec2::new(3, 3)),
+            Some(IVec2::new(3, 3))
+        );
+    }
+
+    #[test]
+    fn steer_recenters_before_turning() {
+        let cell = IVec2::new(3, 3);
+        let pos = cell_to_world(cell) + Vec2::new(20.0, 0.0);
+        assert_eq!(steer(pos, cell, cell + IVec2::Y), Some(Dir::Left));
+        assert_eq!(
+            steer(cell_to_world(cell), cell, cell + IVec2::Y),
+            Some(Dir::Down)
+        );
+    }
+}

@@ -37,7 +37,8 @@ A fast-paced, 10-player online multiplayer party game inspired by *Atomic Bomber
     │   ├── sprites.rs  # Texture-atlas handles & sprite animation systems
     │   ├── player.rs   # Movement, corner-clipping physics, player state
     │   ├── bomb.rs     # Bomb timers, chain reactions, kick/punch/grab/jelly/spooge/trigger
-    │   └── items.rs    # Power-ups & Skull/Super Bad Disease state machine
+    │   ├── items.rs    # Power-ups & Skull/Super Bad Disease state machine
+    │   └── bots.rs     # Basic local AI bots (testing aid)
     └── network/
         ├── mod.rs
         ├── server.rs   # Authoritative 60Hz simulation & state broadcast (up to 10 clients)
@@ -57,8 +58,8 @@ tools/
 
 - **Phase 1 (Done):** Local single-player/shared-keyboard prototype. Colored primitives (`Sprite::from_color`), `17x13` total (`15x11` playable) grid, smooth corner-clipping movement, bomb placement, destructible soft blocks, and chain-reaction explosions.
 - **Phase 2 (Done, placeholder art):** Local sprite-sheet generation & `.SCH` map loader. Replace colored primitives with sprite sheets, directional walk cycles, pulsing bombs, and explosion animations. Parse plain-text `.SCH` map files from `assets/maps/`. Sheets are currently procedural ImageMagick placeholders; the FLUX.2 art pass is deferred (see `assets/sprites/MANIFEST.md` §5).
-- **Phase 3 (Next):** Full Power-Up & Disease system per `GAME_RULES.md`: Extra Bomb, Extended Flame, Golden Boy, Skate, Kick, Punch, Blue Hand (Grab), Jelly, Spooge, Trigger, Random (`?`), and Skull / Super Bad Diseases.
-- **Phase 4:** 10-Player Multiplayer via `bevy_renet` + `postcard`. Run a headless or host server mode (`cargo run -- --server`) and client mode (`cargo run -- --client <IP>`). Sync player positions, bomb spawns, tile destructions, and item pickups.
+- **Phase 3 (Done):** Full Power-Up & Disease system per `GAME_RULES.md`: Extra Bomb, Extended Flame, Golden Boy, Skate, Kick, Punch, Blue Hand (Grab), Jelly, Spooge, Trigger, Random (`?`), and Skull / Super Bad Diseases.
+- **Phase 4 (Next):** 10-Player Multiplayer via `bevy_renet` + `postcard`. Run a headless or host server mode (`cargo run -- --server`) and client mode (`cargo run -- --client <IP>`). Sync player positions, bomb spawns, tile destructions, and item pickups.
 - **Phase 5:** Lobby UI (up to 10 players), match settings toggles, Sudden Death wall drops, win/draw screens, and sound effects.
 
 ## 6. Rules for the AI Developer

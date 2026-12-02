@@ -4,15 +4,24 @@ use bevy::prelude::*;
 
 use super::bomb::{Bomb, Flame};
 use super::grid::Arena;
+use super::items::{Disease, Diseases};
 use crate::shared::*;
 
-#[derive(Component)]
+#[derive(Component, Clone)]
 pub struct Player {
     pub id: usize,
     pub speed_tiles: f32,
     pub max_bombs: u32,
     pub flame_range: u32,
     pub facing: Dir,
+    pub kick: bool,
+    pub punch: bool,
+    pub grab: bool,
+    pub jelly: bool,
+    pub spooge: bool,
+    pub trigger: bool,
+    pub golden: bool,
+    pub diseases: Diseases,
 }
 
 impl Player {
@@ -23,6 +32,45 @@ impl Player {
             max_bombs: BASE_MAX_BOMBS,
             flame_range: BASE_FLAME_RANGE,
             facing: Dir::Down,
+            kick: false,
+            punch: false,
+            grab: false,
+            jelly: false,
+            spooge: false,
+            trigger: false,
+            golden: false,
+            diseases: Diseases::default(),
+        }
+    }
+
+    /// Movement speed in tiles/s after Hyper-Speed / Sloth.
+    pub fn speed(&self) -> f32 {
+        if self.diseases.has(Disease::HyperSpeed) {
+            HYPER_SPEED_TILES
+        } else if self.diseases.has(Disease::Sloth) {
+            SLOTH_SPEED_TILES
+        } else {
+            self.speed_tiles.min(MAX_SPEED_TILES)
+        }
+    }
+
+    /// Flame range for a new bomb; Golden Boy ignores Short Flame.
+    pub fn bomb_range(&self) -> u32 {
+        if self.diseases.has(Disease::ShortFlame) && !self.golden {
+            1
+        } else {
+            self.flame_range.min(MAX_FLAME_CAP)
+        }
+    }
+
+    pub fn bomb_fuse(&self) -> f32 {
+        if self.trigger {
+            // Remote bombs only go off via Action or another explosion.
+            f32::INFINITY
+        } else if self.diseases.has(Disease::ShortFuse) {
+            SHORT_FUSE_SECS
+        } else {
+            BOMB_FUSE_SECS
         }
     }
 }
@@ -50,42 +98,71 @@ impl SimPos {
 #[derive(Component, Default)]
 pub struct PassableBombs(pub Vec<Entity>);
 
-/// Keyboard state for the local player, buffered in `Update` and consumed in `FixedUpdate`.
-#[derive(Resource, Default)]
-pub struct LocalInput {
-    /// Held directions in press order; the most recent one wins.
-    pub held: Vec<Dir>,
-    pub bomb_queued: bool,
+/// Per-player intent for the next fixed tick, written by keyboard (`Update`) or bot (`FixedUpdate`).
+/// Button presses are latched until the simulation consumes them.
+#[derive(Component, Default)]
+pub struct PlayerInput {
+    pub dir: Option<Dir>,
+    pub bomb: bool,
+    pub action: bool,
 }
 
-impl LocalInput {
-    pub fn direction(&self) -> Option<Dir> {
-        self.held.last().copied()
-    }
+#[derive(Clone, Copy)]
+pub struct KeyBindings {
+    pub dirs: [(Dir, KeyCode); 4],
+    pub bomb: KeyCode,
+    pub action: KeyCode,
 }
 
-const DIR_KEYS: [(Dir, [KeyCode; 2]); 4] = [
-    (Dir::Up, [KeyCode::ArrowUp, KeyCode::KeyW]),
-    (Dir::Down, [KeyCode::ArrowDown, KeyCode::KeyS]),
-    (Dir::Left, [KeyCode::ArrowLeft, KeyCode::KeyA]),
-    (Dir::Right, [KeyCode::ArrowRight, KeyCode::KeyD]),
+pub const KEY_BINDINGS: [KeyBindings; 2] = [
+    KeyBindings {
+        dirs: [
+            (Dir::Up, KeyCode::ArrowUp),
+            (Dir::Down, KeyCode::ArrowDown),
+            (Dir::Left, KeyCode::ArrowLeft),
+            (Dir::Right, KeyCode::ArrowRight),
+        ],
+        bomb: KeyCode::Space,
+        action: KeyCode::Enter,
+    },
+    KeyBindings {
+        dirs: [
+            (Dir::Up, KeyCode::KeyW),
+            (Dir::Down, KeyCode::KeyS),
+            (Dir::Left, KeyCode::KeyA),
+            (Dir::Right, KeyCode::KeyD),
+        ],
+        bomb: KeyCode::ShiftLeft,
+        action: KeyCode::Tab,
+    },
 ];
 
-pub fn gather_input(keys: Res<ButtonInput<KeyCode>>, mut input: ResMut<LocalInput>) {
-    for (dir, codes) in DIR_KEYS {
-        let pressed = keys.any_pressed(codes);
-        let listed = input.held.contains(&dir);
-        if keys.any_just_pressed(codes) {
-            input.held.retain(|&d| d != dir);
-            input.held.push(dir);
-        } else if pressed && !listed {
-            input.held.push(dir);
-        } else if !pressed && listed {
-            input.held.retain(|&d| d != dir);
+/// A keyboard-driven player. `held` lists pressed directions in press order; the latest wins.
+#[derive(Component)]
+pub struct Human {
+    pub keys: KeyBindings,
+    pub held: Vec<Dir>,
+}
+
+pub fn gather_input(
+    keys: Res<ButtonInput<KeyCode>>,
+    mut humans: Query<(&mut Human, &mut PlayerInput)>,
+) {
+    for (mut human, mut input) in &mut humans {
+        for (dir, code) in human.keys.dirs {
+            let listed = human.held.contains(&dir);
+            if keys.just_pressed(code) {
+                human.held.retain(|&d| d != dir);
+                human.held.push(dir);
+            } else if keys.pressed(code) && !listed {
+                human.held.push(dir);
+            } else if !keys.pressed(code) && listed {
+                human.held.retain(|&d| d != dir);
+            }
         }
-    }
-    if keys.just_pressed(KeyCode::Space) {
-        input.bomb_queued = true;
+        input.dir = human.held.last().copied();
+        input.bomb |= keys.just_pressed(human.keys.bomb);
+        input.action |= keys.just_pressed(human.keys.action);
     }
 }
 
@@ -161,26 +238,27 @@ pub fn step_movement(pos: Vec2, dir: Dir, dist: f32, is_solid: &impl Fn(IVec2) -
 
 pub fn move_players(
     time: Res<Time>,
-    input: Res<LocalInput>,
     arena: Res<Arena>,
     bombs: Query<(Entity, &Bomb)>,
-    mut players: Query<(&mut Player, &mut SimPos, &PassableBombs), Without<Dead>>,
+    mut players: Query<(&mut Player, &mut SimPos, &PassableBombs, &PlayerInput), Without<Dead>>,
 ) {
     let dt = time.delta_secs();
-    for (mut player, mut pos, passable) in &mut players {
+    for (mut player, mut pos, passable, input) in &mut players {
         pos.prev = pos.cur;
-        // Phase 1: only player 0 is driven by the local keyboard.
-        let Some(dir) = (player.id == 0).then(|| input.direction()).flatten() else {
+        let Some(mut dir) = input.dir else {
             continue;
         };
+        if player.diseases.has(Disease::Reverse) {
+            dir = dir.opposite();
+        }
         player.facing = dir;
         let is_solid = |cell: IVec2| {
             arena.get(cell) != Tile::Floor
                 || bombs
                     .iter()
-                    .any(|(e, b)| b.cell == cell && !passable.0.contains(&e))
+                    .any(|(e, b)| b.cell() == Some(cell) && !passable.0.contains(&e))
         };
-        let dist = player.speed_tiles.min(MAX_SPEED_TILES) * TILE_SIZE * dt;
+        let dist = player.speed() * TILE_SIZE * dt;
         pos.cur = step_movement(pos.cur, dir, dist, &is_solid);
     }
 }
@@ -192,9 +270,10 @@ pub fn update_passable_bombs(
 ) {
     for (pos, mut passable) in &mut players {
         passable.0.retain(|&e| {
-            bombs
-                .get(e)
-                .is_ok_and(|b| hitbox_cells(pos.cur).any(|c| c == b.cell))
+            bombs.get(e).is_ok_and(|b| {
+                b.cell()
+                    .is_some_and(|cell| hitbox_cells(pos.cur).any(|c| c == cell))
+            })
         });
     }
 }
@@ -244,6 +323,34 @@ mod tests {
             || cell.x == GRID_WIDTH - 1
             || cell.y == GRID_HEIGHT - 1
             || (cell.x % 2 == 0 && cell.y % 2 == 0)
+    }
+
+    #[test]
+    fn two_keyboard_players_read_their_own_keys() {
+        let mut app = App::new();
+        app.init_resource::<ButtonInput<KeyCode>>()
+            .add_systems(Update, gather_input);
+        let [p1, p2] = KEY_BINDINGS.map(|keys| {
+            app.world_mut()
+                .spawn((
+                    Human {
+                        keys,
+                        held: Vec::new(),
+                    },
+                    PlayerInput::default(),
+                ))
+                .id()
+        });
+        let mut keys = app.world_mut().resource_mut::<ButtonInput<KeyCode>>();
+        keys.press(KeyCode::ArrowLeft);
+        keys.press(KeyCode::Space);
+        keys.press(KeyCode::KeyS);
+        keys.press(KeyCode::Tab);
+        app.update();
+        let input = |e| app.world().get::<PlayerInput>(e).unwrap();
+        let (a, b) = (input(p1), input(p2));
+        assert_eq!((a.dir, a.bomb, a.action), (Some(Dir::Left), true, false));
+        assert_eq!((b.dir, b.bomb, b.action), (Some(Dir::Down), false, true));
     }
 
     #[test]

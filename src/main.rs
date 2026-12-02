@@ -10,7 +10,8 @@ fn main() {
     App::new()
         .add_plugins(DefaultPlugins.set(WindowPlugin {
             primary_window: Some(Window {
-                title: "Atomic Bomber — Arrows/WASD move, Space bomb, R reset".into(),
+                title:
+                    "Atomic Bomber — P1: Arrows/Space/Enter · P2: WASD/LShift/Tab · R reset".into(),
                 resolution: (952, 728).into(),
                 ..default()
             }),
