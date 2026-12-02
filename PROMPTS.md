@@ -75,7 +75,15 @@ Use these prompts sequentially. Complete and test each phase before moving to th
 > **Open items:**
 > - `shortcut:` there's no lobby or win screen yet. The server restarts the round 3 s after ≤1 player is left alive (Phase 5).
 > - There is no client-side prediction, so your own player lags by about 1–3 ticks plus the buffer.
-> - The autopilot sees default stats for mirrored players, so it plays worse than server bots.
+> - The autopilot sees default stats for mirrored players, so it plays worse than server bots. In testing, P1 (an autopilot client) died early in both observed rounds.
+> - Snapshots don't carry player stats or power-ups, so clients can't show a power-up HUD yet. Mirrored bombs may have a placeholder owner.
+> - The server is a spectator only. There's no "host plays" mode; the Phase 5 "Host a game" lobby needs a local seat on the server.
+> - A client that's killed instead of quitting keeps its seat until the netcode timeout runs out. Late clients take a new seat until then.
+> - A keyboard client uses only the P1 bindings (Arrows/Space/Enter), and there's one keyboard player per client.
+> - Keyboard play over the network was never driven by real keystrokes (the terminal lacks Accessibility permission). It was only checked by launching it. All networked gameplay checks used `--autopilot`.
+> - There's no automated end-to-end network test. Unit tests cover the protocol round-trip, seat assignment, input latching, the jitter buffer and snapshot apply.
+> - Clients get no dedicated events for kicks, punches, item pickups or disease infections. Phase 5 audio will need new `ServerMessage` variants for these, or must infer them from existing events.
+> - Encryption is off (renet `Unsecure` auth), which is fine for LAN/localhost only.
 
 **Command:** *"Read `INIT.md`, `ARCHITECTURE.md`, and `Cargo.toml`. Execute **Phase 4**:"*
 

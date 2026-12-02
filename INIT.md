@@ -16,7 +16,7 @@ Welcome, AI Developer. Before writing any code, read the specification files in 
 
 ## Current Status & Handoff Notes
 
-- **Phase 1:** Done. **Phase 2:** Done with placeholder art; the FLUX.2 art pass is deferred (see `PROMPTS.md`). **Phase 3:** Done (see `PROMPTS.md` for interpretations and open items). **Phase 4:** Done (see `PROMPTS.md`). **Phase 5:** Next.
+- **Phase 1:** Done. **Phase 2:** Done with placeholder art; the FLUX.2 art pass is deferred (see `PROMPTS.md`). **Phase 3:** Done (see `PROMPTS.md` for interpretations and open items). **Phase 4:** Done (see `PROMPTS.md` for its open items, to be fixed later). **Phase 5:** Next.
 - **Code map:** `src/shared.rs` holds constants, `Tile`/`Dir` and `cell_to_world`/`world_to_cell`. `src/gameplay/` contains:
   - `mod.rs`: plugin wiring, `load_scheme`, `start_round` (applies `-P` born-with), `Seats` (`Human`/`Bot`/`Remote` per player slot), `Round`, `SimSet`. `GameplayPlugin { authoritative: false }` (client) only renders.
   - `scheme.rs`: `SchemeData`. `powerups[0..13]` already holds the `-P` weights and born-with/forbid flags.
