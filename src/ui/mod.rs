@@ -6,6 +6,7 @@ pub mod hud;
 pub mod lobby;
 pub mod menu;
 
+use bevy::audio::{GlobalVolume, Volume};
 use bevy::prelude::*;
 
 use crate::gameplay::audio::{SoundAssets, play};
@@ -49,6 +50,7 @@ pub enum UiAction {
     Host,
     Join,
     Quit,
+    ToggleSound,
     Focus(Field),
     ToggleReady,
     Leave,
@@ -149,6 +151,7 @@ fn handle_action(
     role: Res<Role>,
     mut settings: ResMut<MatchSettings>,
     sounds: Res<SoundAssets>,
+    mut volume: ResMut<GlobalVolume>,
     mut exit: MessageWriter<AppExit>,
 ) {
     play(&mut commands, &sounds.click, 0.4);
@@ -167,6 +170,11 @@ fn handle_action(
             .and_then(|addr| client::connect(&mut commands, addr, false)),
         UiAction::Quit => {
             exit.write(AppExit::Success);
+            Ok(())
+        }
+        UiAction::ToggleSound => {
+            let on = volume.volume.to_linear() > 0.0;
+            volume.volume = Volume::Linear(if on { 0.0 } else { 1.0 });
             Ok(())
         }
         UiAction::Focus(field) => {
