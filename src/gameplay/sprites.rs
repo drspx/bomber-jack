@@ -18,21 +18,21 @@ pub const ARENA_FLOOR: usize = 0;
 pub const ARENA_HARD: usize = 1;
 pub const ARENA_SOFT: usize = 2;
 
-const BOMBER_COLS: usize = 6;
+pub const BOMBER_COLS: usize = 6;
 const BOMBER_IDLE_ROW: usize = 0;
 const BOMBER_DEATH_ROW: usize = 5;
 const BOMBER_DEATH_FRAMES: usize = 6;
-const WALK_FRAMES: usize = 4;
+pub const WALK_FRAMES: usize = 4;
 
-const FX_COLS: usize = 4;
-const FX_BOMB_ROW: usize = 0;
+pub const FX_COLS: usize = 4;
+pub const FX_BOMB_ROW: usize = 0;
 const FX_CENTER_ROW: usize = 1;
 const FX_BEAM_ROW: usize = 2;
 const FX_TIP_ROW: usize = 3;
-const FX_FRAMES: usize = 4;
+pub const FX_FRAMES: usize = 4;
 
 const IDLE_FPS: f32 = 5.0;
-const WALK_FPS: f32 = 10.0;
+pub const WALK_FPS: f32 = 10.0;
 const DEATH_FRAME_SECS: f32 = 0.12;
 
 #[derive(Resource)]
@@ -139,7 +139,7 @@ fn dir_angle(dir: Dir) -> f32 {
     }
 }
 
-fn walk_row(dir: Dir) -> usize {
+pub fn walk_row(dir: Dir) -> usize {
     match dir {
         Dir::Down => 1,
         Dir::Up => 2,

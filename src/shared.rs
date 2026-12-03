@@ -12,7 +12,7 @@ pub const FIXED_HZ: f64 = 60.0;
 pub const PLAYER_HITBOX: f32 = 44.0;
 pub const PLAYER_HALF: f32 = PLAYER_HITBOX / 2.0;
 /// Max perpendicular offset from a lane center that still gets nudged into the lane.
-pub const CORNER_NUDGE_MAX: f32 = 22.0;
+pub const CORNER_NUDGE_MAX: f32 = 28.0;
 
 pub const BASE_SPEED_TILES: f32 = 4.5;
 pub const MAX_SPEED_TILES: f32 = 9.0;

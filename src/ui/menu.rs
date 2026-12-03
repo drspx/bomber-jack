@@ -1,10 +1,14 @@
-//! Main menu: local game, host (port), join (address), quit.
+//! Main menu: local game, host (port), join (address), sound toggle, quit.
 
+use bevy::audio::GlobalVolume;
 use bevy::input::ButtonState;
 use bevy::input::keyboard::{Key, KeyboardInput};
 use bevy::prelude::*;
 
 use super::*;
+use crate::gameplay::sprites::{
+    BOMBER_COLS, FX_BOMB_ROW, FX_COLS, FX_FRAMES, SpriteAssets, WALK_FPS, WALK_FRAMES, walk_row,
+};
 use crate::network::MenuStatus;
 
 #[derive(Resource)]
@@ -27,13 +31,21 @@ impl Default for MenuForm {
 #[derive(Component)]
 struct MenuRoot;
 
+/// Animated menu decorations; animated from elapsed time so rebuilds don't reset them.
+#[derive(Component)]
+enum MenuDeco {
+    Title,
+    Bomb,
+    Bomber(usize),
+}
+
 pub struct MenuPlugin;
 
 impl Plugin for MenuPlugin {
     fn build(&self, app: &mut App) {
         app.init_resource::<MenuForm>().add_systems(
             Update,
-            (type_into_fields, rebuild_menu)
+            (type_into_fields, rebuild_menu, animate_menu)
                 .chain()
                 .run_if(in_state(AppState::Menu)),
         );
@@ -113,15 +125,70 @@ fn field(parent: &mut ChildSpawnerCommands, label: &str, value: &str, f: Field, 
         });
 }
 
+fn animate_menu(
+    time: Res<Time>,
+    mut title: Query<&mut TextColor, With<MenuDeco>>,
+    mut images: Query<(&MenuDeco, &mut ImageNode, &mut Node)>,
+) {
+    let t = time.elapsed_secs();
+    for mut color in &mut title {
+        color.0 = ACCENT.mix(&TEXT, 0.5 + 0.5 * (t * 2.5).sin());
+    }
+    for (deco, mut image, mut node) in &mut images {
+        let Some(atlas) = image.texture_atlas.as_mut() else {
+            continue;
+        };
+        match *deco {
+            MenuDeco::Bomb => {
+                atlas.index = FX_BOMB_ROW * FX_COLS + (t * 6.0) as usize % FX_FRAMES;
+            }
+            MenuDeco::Bomber(i) => {
+                // A marching wave: each bomber hops a little after its left neighbour.
+                let phase = t * WALK_FPS - i as f32 * 0.8;
+                atlas.index = walk_row(Dir::Down) * BOMBER_COLS
+                    + phase.rem_euclid(WALK_FRAMES as f32) as usize;
+                node.top = Val::Px(-8.0 * (phase * 0.5).sin().abs());
+            }
+            MenuDeco::Title => {}
+        }
+    }
+}
+
+fn atlas_image(
+    image: &Handle<Image>,
+    layout: &Handle<TextureAtlasLayout>,
+    size: f32,
+    color: Color,
+) -> impl Bundle {
+    (
+        ImageNode::from_atlas_image(
+            image.clone(),
+            TextureAtlas {
+                layout: layout.clone(),
+                index: 0,
+            },
+        )
+        .with_color(color),
+        Node {
+            width: Val::Px(size),
+            height: Val::Px(size),
+            ..default()
+        },
+    )
+}
+
 fn rebuild_menu(
     mut commands: Commands,
     form: Res<MenuForm>,
     status: Res<MenuStatus>,
+    volume: Res<GlobalVolume>,
+    sprites: Res<SpriteAssets>,
     roots: Query<Entity, With<MenuRoot>>,
     mut shown: Local<String>,
 ) {
+    let sound_on = volume.volume.to_linear() > 0.0;
     let key = format!(
-        "{}|{}|{:?}|{}",
+        "{}|{}|{:?}|{}|{sound_on}",
         form.port, form.address, form.focus, status.0
     );
     if *shown == key && !roots.is_empty() {
@@ -135,7 +202,22 @@ fn rebuild_menu(
     commands
         .spawn((MenuRoot, screen_root(AppState::Menu)))
         .with_children(|root| {
-            root.spawn(text("BOMBER JACK", 64.0, ACCENT));
+            root.spawn(Node {
+                align_items: AlignItems::Center,
+                column_gap: Val::Px(16.0),
+                ..default()
+            })
+            .with_children(|row| {
+                let bomb = || {
+                    (
+                        MenuDeco::Bomb,
+                        atlas_image(&sprites.fx, &sprites.fx_layout, 72.0, Color::WHITE),
+                    )
+                };
+                row.spawn(bomb());
+                row.spawn((MenuDeco::Title, text("BOMBER JACK", 64.0, ACCENT)));
+                row.spawn(bomb());
+            });
             root.spawn((
                 text("a 10-player arena bombing game", 18.0, DIM),
                 Node {
@@ -143,6 +225,19 @@ fn rebuild_menu(
                     ..default()
                 },
             ));
+            root.spawn(Node {
+                column_gap: Val::Px(6.0),
+                margin: UiRect::bottom(Val::Px(16.0)),
+                ..default()
+            })
+            .with_children(|row| {
+                for (i, &color) in PLAYER_COLORS.iter().enumerate() {
+                    row.spawn((
+                        MenuDeco::Bomber(i),
+                        atlas_image(&sprites.bomber, &sprites.bomber_layout, 48.0, color),
+                    ));
+                }
+            });
             button(root, "Local game", UiAction::Local, true);
             root.spawn(text(
                 "P1 Arrows/Space/Enter · P2 WASD/LShift/Tab · bots fill the rest",
@@ -177,7 +272,11 @@ fn rebuild_menu(
                 height: Val::Px(14.0),
                 ..default()
             });
-            button(root, "Quit", UiAction::Quit, true);
+            root.spawn(Node::default()).with_children(|row| {
+                let sound = if sound_on { "Sound: On" } else { "Sound: Off" };
+                button(row, sound, UiAction::ToggleSound, true);
+                button(row, "Quit", UiAction::Quit, true);
+            });
             root.spawn((
                 text(status.0.clone(), 18.0, BAD),
                 Node {

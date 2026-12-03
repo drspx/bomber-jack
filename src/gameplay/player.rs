@@ -436,8 +436,11 @@ mod tests {
     #[test]
     fn no_nudge_beyond_threshold_or_into_wall() {
         let center = cell_to_world(IVec2::new(3, 1));
-        let start = center + Vec2::new(25.0, -10.0);
+        let start = center + Vec2::new(30.0, -10.0);
         assert!(step_movement(start, Dir::Down, 5.0, &pillars).distance(start) < 0.05);
+        // 25 px off still counts as close enough to round the corner.
+        let start = center + Vec2::new(25.0, -10.0);
+        assert!(step_movement(start, Dir::Down, 5.0, &pillars).x < start.x - 4.9);
 
         // Column 2 lane is blocked by pillar (2,2): no nudge.
         let start = cell_to_world(IVec2::new(2, 1)) + Vec2::new(5.0, -10.0);
