@@ -5,10 +5,11 @@ All sprites must use a **1997 pre-rendered 3D CGI clay/plastic aesthetic** (see 
 
 The bomber is an original character (a demolition worker with hard hat, headlamp, goggles and respirator), not a copy of any existing game's mascot.
 
-## 1. `assets/sprites/arena_classic.png` (192 x 64 px — 3 columns x 1 row of 64x64 tiles)
+## 1. `assets/sprites/arena_classic.png` (256 x 64 px — 4 columns x 1 row of 64x64 tiles)
 - **Index 0 (`0,0`):** Dark metallic riveted floor plate
 - **Index 1 (`64,0`):** Beveled steel indestructible pillar (`HardBlock`) with subtle hazard stripes
 - **Index 2 (`128,0`):** Cracked wooden crate / soft brick block (`SoftBlock`)
+- **Index 3 (`192,0`):** Explosive soft block (`ExplosiveBlock`, maps with `-E`). The placeholders default to the soft block reddened, with a yellow hazard sign and a bomb on it
 
 ## 2. `assets/sprites/bomber_base.png` (384 x 384 px — 6 columns x 6 rows of 64x64 frames)
 *Render character in neutral white/light-grey suit so Bevy can color-tint `Sprite.color` for all 10 players.*
@@ -29,11 +30,13 @@ The bomber is an original character (a demolition worker with hard hat, headlamp
 *Indices 0..12 match `powerup_id` in `SCH_PARSER_SPEC.md`:*
 - `0`: Extra Bomb | `1`: Extended Flame | `2`: Skull (Disease) | `3`: Kick (Boot) | `4`: Skate | `5`: Punch (Boxing Glove) | `6`: Blue Hand (Grab) | `7`: Spooge (Line Bomb) | `8`: Golden Boy (Gold Flame) | `9`: Trigger (Remote) | `10`: Jelly (Blue Blob) | `11`: Super Bad Disease (Purple/Green Skull) | `12`: Random (`?`)
 
-## 5. Themed arenas: `arena_park.png`, `arena_ice.png`, `arena_lava.png`
-Same layout as `arena_classic.png` (floor, `HardBlock`, `SoftBlock`), selected per map with the scheme `-T` command:
+## 5. Themed arenas: `arena_park.png`, `arena_ice.png`, `arena_lava.png`, `arena_keg.png`, `arena_track.png`
+Same layout as `arena_classic.png` (floor, `HardBlock`, `SoftBlock`, `ExplosiveBlock`), selected per map with the scheme `-T` command:
 - **park:** mown grass / hedge block / hay bale
 - **ice:** cracked ice / ice block / snow drift
 - **lava:** cracked basalt with glowing seams / obsidian block / smouldering rock
+- **keg:** warehouse planks with spilled powder / stone-brick pillar / wooden keg / red TNT keg
+- **track:** asphalt with lane markings / tyre stack / orange-white striped barrier
 
 ## 6. `assets/sprites/dog_sheet.png` (256 x 384 px — 4 columns x 6 rows of 64x64 frames)
 - **Row 0:** Walk Down (front) · **Row 1:** Walk Up (back) · **Row 2:** Walk Left · **Row 3:** Walk Right

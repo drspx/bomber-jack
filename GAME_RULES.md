@@ -23,6 +23,7 @@
 - **Propagation:** Expands outward in 4 cardinal directions up to `flame_range` tiles:
   - **Stops immediately** upon hitting a Solid Pillar (`HardBlock`).
   - **Destroys and stops** upon hitting a Soft Block (`SoftBlock`) — does NOT pierce through to blocks behind it.
+  - **Explosive blocks** (Bomber Jack extension, maps with `-E`): soft blocks that explode with range `2` when destroyed, which can chain into other explosive blocks.
   - **Destroys** uncollected power-ups lying on the floor (unless configured as indestructible in match rules).
   - **Triggers** any other bomb hit by the flame after a `0.05s` chain-reaction delay.
 - **Sudden Death (Hurry Up):** At `60 seconds` remaining in a match, Solid Pillars drop from the sky in a spiral inward from the outer edges, crushing anything in their path.

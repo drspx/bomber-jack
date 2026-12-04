@@ -65,6 +65,8 @@ pub struct SchemeData {
     pub theme: String,
     /// Dog spawn points in interior coordinates, from `-D`.
     pub dogs: Vec<IVec2>,
+    /// Percentage (`0..=100`) of soft blocks that are explosive, from `-E`.
+    pub explosive: u8,
 }
 
 impl Default for SchemeData {
@@ -103,6 +105,7 @@ impl Default for SchemeData {
             }),
             theme: "classic".into(),
             dogs: Vec::new(),
+            explosive: 0,
         }
     }
 }
@@ -128,6 +131,7 @@ impl FromStr for SchemeData {
             powerups: [PowerupRule::default(); POWERUP_KINDS],
             theme: "classic".into(),
             dogs: Vec::new(),
+            explosive: 0,
         };
         let mut rows_seen = [false; SCHEME_ROWS];
 
@@ -209,6 +213,10 @@ impl FromStr for SchemeData {
                         return Err(err(format!("spawn ({x},{y}) out of range")));
                     }
                     scheme.spawns[id] = Some(SchemeSpawn { x, y, team });
+                }
+                "-E" => {
+                    let e: u32 = field(&parts, 1, "explosive percentage").map_err(err)?;
+                    scheme.explosive = e.min(100) as u8;
                 }
                 "-T" => {
                     let theme = parts.get(1).map_or("", |t| t.trim());
@@ -297,10 +305,11 @@ mod tests {
         for row in 1..SCHEME_ROWS {
             src.push_str(&format!("-R,{row},{}\n", " ".repeat(SCHEME_COLS)));
         }
-        src.push_str("-S,3,4,5,1\n-P,7,1,2,1,9\n-T,Park\n-D,2,3\n-D,14,10\n");
+        src.push_str("-S,3,4,5,1\n-P,7,1,2,1,9\n-T,Park\n-D,2,3\n-D,14,10\n-E,30\n");
         let s: SchemeData = src.parse().unwrap();
         assert_eq!(s.name, "Test, with comma");
         assert_eq!(s.theme, "park");
+        assert_eq!(s.explosive, 30);
         assert_eq!(s.world_dogs(), vec![IVec2::new(3, 4), IVec2::new(15, 11)]);
         assert_eq!(
             s.cells[0][..5],

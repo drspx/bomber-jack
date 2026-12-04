@@ -25,6 +25,8 @@ pub const MAX_FLAME_CAP: u32 = 10;
 pub const BOMB_FUSE_SECS: f32 = 2.0;
 pub const FLAME_DURATION_SECS: f32 = 0.45;
 pub const CHAIN_REACTION_DELAY_SECS: f32 = 0.05;
+/// Flame range of an explosive block when it's blown up.
+pub const EXPLOSIVE_BLOCK_RANGE: u32 = 2;
 
 pub const MAX_PLAYERS: usize = 10;
 
@@ -61,6 +63,15 @@ pub enum Tile {
     Floor,
     HardBlock,
     SoftBlock,
+    /// Soft block that explodes when a flame destroys it.
+    ExplosiveBlock,
+}
+
+impl Tile {
+    /// Destructible by flames (plain or explosive soft block).
+    pub fn is_soft(self) -> bool {
+        matches!(self, Tile::SoftBlock | Tile::ExplosiveBlock)
+    }
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]

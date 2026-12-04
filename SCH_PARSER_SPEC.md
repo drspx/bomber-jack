@@ -15,8 +15,9 @@ Original *Atomic Bomberman* arenas are stored as plain-text `.SCH` files using l
   - ` ` (space) or `_` = Empty Floor (`Floor`)
 - **`-S,<player_id>,<x>,<y>,<team>`**: Defines spawn coordinates (`x` in `0..14`, `y` in `0..10`) for player `0` through `9`.
   - **Spawn Protection Rule:** Every tile at `(x, y)` and its 4 orthogonal neighbors `(x±1, y)`, `(x, y±1)` (if not a `#` Solid Pillar) MUST be forced to `Floor` after `-R` generation so no player spawns boxed in.
-- **`-T,<theme>`** *(Bomber Jack extension)*: Arena tileset, loaded from `assets/sprites/arena_<theme>.png`. Built-in themes: `classic` (default), `park`, `ice`, `lava`. Names are letters, digits and `_` only (case-insensitive); unknown themes fall back to `classic` with a warning.
+- **`-T,<theme>`** *(Bomber Jack extension)*: Arena tileset, loaded from `assets/sprites/arena_<theme>.png`. Built-in themes: `classic` (default), `park`, `ice`, `lava`, `keg`, `track`. Names are letters, digits and `_` only (case-insensitive); unknown themes fall back to `classic` with a warning.
 - **`-D,<x>,<y>`** *(Bomber Jack extension, repeatable)*: Dog spawn in interior coordinates (same ranges as `-S`). Dog spawns get the same spawn protection as players. Dogs chase players within 5 tiles and bite (2 s stun); grounded bombs block them, and flames or a Sudden Death wall kill them.
+- **`-E,<percent>`** *(Bomber Jack extension)*: Percentage (`0` to `100`, default `0`) of generated soft blocks (from `.` or `:`) that are **explosive**. When a flame destroys one, it explodes with range `2` from its own tile. That flame can destroy more blocks and set off other explosive blocks in the same tick. Explosive blocks drop items like normal soft blocks.
 - **`-P,<powerup_id>,<born_with>,<override_value>,<forbid>,<weight>`**: Configures power-ups:
   - `powerup_id` (`0..11`):
     - `0` = Extra Bomb

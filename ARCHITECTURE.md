@@ -49,7 +49,7 @@ A fast-paced, 10-player online multiplayer party game inspired by *Atomic Bomber
         └── client.rs   # Input transmission & entity interpolation/rendering
     └── ui/             # Bevy UI: main menu, lobby, in-match HUD & win/draw overlay
 tools/
-├── sprites/            # Sprite-sheet generation scripts (placeholder_sprites.sh)
+├── sprites/            # Placeholder sheets: placeholder_sprites.sh (entry) + lib.sh + one script per sheet
 └── audio/              # Procedural SFX generation (make_sfx.sh, ffmpeg)
 ```
 

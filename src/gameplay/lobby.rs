@@ -123,9 +123,14 @@ pub fn list_maps() -> Vec<String> {
 }
 
 /// The next value after `cur` in `choices`, wrapping around.
-pub fn cycle<T: PartialEq + Clone>(choices: &[T], cur: &T) -> T {
-    let i = choices.iter().position(|c| c == cur).map_or(0, |i| i + 1);
-    choices[i % choices.len()].clone()
+/// Next (or previous) choice after `cur`, wrapping; an unknown `cur` restarts at the first.
+pub fn cycle<T: PartialEq + Clone>(choices: &[T], cur: &T, forward: bool) -> T {
+    let n = choices.len();
+    let i = choices
+        .iter()
+        .position(|c| c == cur)
+        .map_or(0, |i| if forward { i + 1 } else { i + n - 1 });
+    choices[i % n].clone()
 }
 
 fn reset_lobby(mut lobby: ResMut<LobbyState>, mut info: ResMut<LobbyInfo>, role: Res<Role>) {
@@ -271,10 +276,11 @@ mod tests {
 
     #[test]
     fn settings_cycle_and_maps_are_listed() {
-        assert_eq!(cycle(&ROUND_SECS_CHOICES, &180), 240);
-        assert_eq!(cycle(&ROUND_SECS_CHOICES, &300), 60);
+        assert_eq!(cycle(&ROUND_SECS_CHOICES, &180, true), 240);
+        assert_eq!(cycle(&ROUND_SECS_CHOICES, &300, true), 60);
+        assert_eq!(cycle(&ROUND_SECS_CHOICES, &60, false), 300);
         assert_eq!(
-            cycle(&WINS_CHOICES, &7),
+            cycle(&WINS_CHOICES, &7, true),
             1,
             "unknown values restart the cycle"
         );

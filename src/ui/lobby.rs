@@ -21,11 +21,8 @@ impl Plugin for LobbyUiPlugin {
     }
 }
 
-/// Enter toggles ready, Escape leaves.
+/// Escape leaves; arrows/Enter are handled by the shared `NavItem` navigation.
 fn lobby_keys(mut commands: Commands, keys: Res<ButtonInput<KeyCode>>) {
-    if keys.just_pressed(KeyCode::Enter) {
-        commands.trigger(UiAction::ToggleReady);
-    }
     if keys.just_pressed(KeyCode::Escape) {
         commands.trigger(UiAction::Leave);
     }
@@ -188,7 +185,7 @@ fn rebuild_lobby(
                 .with_children(|panel| {
                     panel.spawn(text(
                         if host {
-                            "Match settings (click to change)"
+                            "Match settings (click or Left/Right)"
                         } else {
                             "Match settings (host decides)"
                         },

@@ -45,6 +45,7 @@ impl Arena {
     pub fn from_scheme(scheme: &SchemeData, rng: &mut impl Rng) -> Self {
         let mut arena = Arena::default();
         let density = f64::from(scheme.density) / 100.0;
+        let explosive = f64::from(scheme.explosive) / 100.0;
         for y in 0..GRID_HEIGHT {
             for x in 0..GRID_WIDTH {
                 let cell = IVec2::new(x, y);
@@ -53,6 +54,11 @@ impl Arena {
                     Some(SchemeCell::Soft) => Tile::SoftBlock,
                     Some(SchemeCell::MaybeSoft) if rng.random_bool(density) => Tile::SoftBlock,
                     Some(SchemeCell::MaybeSoft | SchemeCell::Empty) => Tile::Floor,
+                };
+                let tile = if tile == Tile::SoftBlock && rng.random_bool(explosive) {
+                    Tile::ExplosiveBlock
+                } else {
+                    tile
                 };
                 arena.set(cell, tile);
             }
@@ -131,7 +137,7 @@ pub fn propagate_explosion(arena: &Arena, origin: IVec2, range: u32) -> Explosio
                 cell,
                 part: FlamePart::Beam(dir),
             });
-            if tile == Tile::SoftBlock {
+            if tile.is_soft() {
                 destroyed.push(cell);
                 break;
             }
@@ -140,6 +146,35 @@ pub fn propagate_explosion(arena: &Arena, origin: IVec2, range: u32) -> Explosio
             && let Some(last) = cells.last_mut()
         {
             last.part = FlamePart::Tip(dir);
+        }
+    }
+    Explosion { cells, destroyed }
+}
+
+/// Detonate bombs at `origins` (cell, range) and remove the soft blocks they burn. All bombs
+/// propagate against the pre-explosion grid; explosive blocks then blow up in turn (chaining).
+/// `destroyed` lists each removed block once.
+pub fn blast(arena: &mut Arena, origins: &[(IVec2, u32)]) -> Explosion {
+    let mut cells = Vec::new();
+    let mut pending = Vec::new();
+    for &(origin, range) in origins {
+        let e = propagate_explosion(arena, origin, range);
+        cells.extend(e.cells);
+        pending.extend(e.destroyed);
+    }
+    let mut destroyed = Vec::new();
+    while let Some(cell) = pending.pop() {
+        // Two flames may hit the same block; only the first destroys it.
+        let tile = arena.get(cell);
+        if !tile.is_soft() {
+            continue;
+        }
+        arena.set(cell, Tile::Floor);
+        destroyed.push(cell);
+        if tile == Tile::ExplosiveBlock {
+            let e = propagate_explosion(arena, cell, EXPLOSIVE_BLOCK_RANGE);
+            cells.extend(e.cells);
+            pending.extend(e.destroyed);
         }
     }
     Explosion { cells, destroyed }
@@ -196,6 +231,10 @@ mod tests {
         let arena = Arena::from_scheme(&scheme, &mut rand::rng());
         assert_eq!(arena.get(IVec2::new(2, 1)), Tile::SoftBlock);
         assert_eq!(arena.get(IVec2::new(3, 1)), Tile::Floor);
+
+        scheme.explosive = 100;
+        let arena = Arena::from_scheme(&scheme, &mut rand::rng());
+        assert_eq!(arena.get(IVec2::new(2, 1)), Tile::ExplosiveBlock);
     }
 
     fn open_arena() -> Arena {
@@ -223,6 +262,25 @@ mod tests {
         // Column 2 has pillars on even rows: flame going down from (2,1) is blocked by (2,2).
         let e = propagate_explosion(&arena, IVec2::new(2, 1), 3);
         assert!(!e.cells.iter().any(|c| c.cell == IVec2::new(2, 2)));
+    }
+
+    #[test]
+    fn explosive_blocks_chain() {
+        let mut arena = open_arena();
+        // Bomb at (1,1) range 1 hits the explosive at (2,1), which reaches (4,1) and chains on.
+        arena.set(IVec2::new(2, 1), Tile::ExplosiveBlock);
+        arena.set(IVec2::new(4, 1), Tile::ExplosiveBlock);
+        arena.set(IVec2::new(6, 1), Tile::SoftBlock);
+        arena.set(IVec2::new(9, 1), Tile::SoftBlock);
+        let e = blast(&mut arena, &[(IVec2::new(1, 1), 1)]);
+        let mut destroyed = e.destroyed.clone();
+        destroyed.sort_by_key(|c| c.x);
+        assert_eq!(
+            destroyed,
+            vec![IVec2::new(2, 1), IVec2::new(4, 1), IVec2::new(6, 1)]
+        );
+        assert_eq!(arena.get(IVec2::new(9, 1)), Tile::SoftBlock, "out of range");
+        assert!(e.cells.iter().any(|c| c.cell == IVec2::new(6, 1)));
     }
 
     #[test]

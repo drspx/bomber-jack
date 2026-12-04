@@ -18,9 +18,11 @@ const ITEM_FRAME: u32 = 48;
 pub const ARENA_FLOOR: usize = 0;
 pub const ARENA_HARD: usize = 1;
 pub const ARENA_SOFT: usize = 2;
+pub const ARENA_EXPLOSIVE: usize = 3;
+const ARENA_TILES: u32 = 4;
 
 /// Arena tilesets (`assets/sprites/arena_<theme>.png`) selectable with the scheme `-T` command.
-pub const THEMES: [&str; 4] = ["classic", "park", "ice", "lava"];
+pub const THEMES: [&str; 6] = ["classic", "park", "ice", "lava", "keg", "track"];
 
 const DOG_COLS: u32 = 4;
 const DOG_ROWS: u32 = 6;
@@ -82,7 +84,7 @@ impl FromWorld for SpriteAssets {
             ))
         };
         Self {
-            arena_layout: grid(FRAME, 3, 1),
+            arena_layout: grid(FRAME, ARENA_TILES, 1),
             bomber_layout: grid(FRAME, BOMBER_COLS as u32, 6),
             fx_layout: grid(FRAME, FX_COLS as u32, 4),
             items_layout: grid(ITEM_FRAME, POWERUP_KINDS as u32, 1),

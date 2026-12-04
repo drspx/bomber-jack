@@ -110,7 +110,7 @@ pub fn bot_think(
         let next_to_soft = |c: IVec2| {
             Dir::ALL
                 .iter()
-                .any(|d| arena.get(c + d.grid_delta()) == Tile::SoftBlock)
+                .any(|d| arena.get(c + d.grid_delta()).is_soft())
         };
 
         // Flames hit the whole hitbox, so any overlapped danger cell counts.

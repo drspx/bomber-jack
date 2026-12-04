@@ -22,7 +22,7 @@ use player::{
 };
 use round::{RoundState, Scoreboard};
 use scheme::SchemeData;
-use sprites::{ARENA_FLOOR, ARENA_HARD, ARENA_SOFT, BomberAnim, SpriteAssets};
+use sprites::{ARENA_EXPLOSIVE, ARENA_FLOOR, ARENA_HARD, ARENA_SOFT, BomberAnim, SpriteAssets};
 
 /// Everything despawned on round reset.
 #[derive(Component)]
@@ -216,6 +216,7 @@ pub fn spawn_arena(commands: &mut Commands, arena: &mut Arena, sprites: &SpriteA
                 Tile::Floor => continue,
                 Tile::HardBlock => ARENA_HARD,
                 Tile::SoftBlock => ARENA_SOFT,
+                Tile::ExplosiveBlock => ARENA_EXPLOSIVE,
             };
             let e = commands
                 .spawn((
@@ -224,7 +225,7 @@ pub fn spawn_arena(commands: &mut Commands, arena: &mut Arena, sprites: &SpriteA
                     Transform::from_translation(pos.extend(1.0)),
                 ))
                 .id();
-            if tile == Tile::SoftBlock {
+            if tile.is_soft() {
                 arena.soft_entities.insert(cell, e);
             }
         }

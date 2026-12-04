@@ -363,7 +363,7 @@ pub fn tile_events(before: &Arena, after: &Arena) -> Vec<ServerMessage> {
             let (old, new) = (before.get(cell), after.get(cell));
             if new == Tile::HardBlock && old != Tile::HardBlock {
                 events.push(ServerMessage::WallDropped(to_net_cell(cell)));
-            } else if old == Tile::SoftBlock && new != Tile::SoftBlock {
+            } else if old.is_soft() && !new.is_soft() {
                 events.push(ServerMessage::BlockDestroyed(to_net_cell(cell)));
             }
         }

@@ -6,7 +6,7 @@ use rand::seq::IndexedRandom;
 
 use super::RoundEntity;
 use super::audio::SfxQueue;
-use super::grid::{Arena, FlameCell, FlamePart, propagate_explosion};
+use super::grid::{Arena, FlameCell, FlamePart, blast};
 use super::items::{Disease, roll_drop, spawn_item};
 use super::player::{Dead, PassableBombs, Player, PlayerInput, SimPos, hitbox_cells};
 use super::scheme::SchemeData;
@@ -435,27 +435,22 @@ pub fn detonate_bombs(
     sprites: Res<SpriteAssets>,
     bombs: Query<(Entity, &Bomb)>,
 ) {
-    // Propagate every bomb against the same pre-explosion grid, then apply destruction.
-    let mut destroyed = Vec::new();
+    let mut origins = Vec::new();
     for (entity, bomb) in &bombs {
-        let Some(cell) = bomb.cell().filter(|_| bomb.fuse <= 0.0) else {
-            continue;
-        };
-        commands.entity(entity).despawn();
-        let explosion = propagate_explosion(&arena, cell, bomb.range);
-        for &flame in &explosion.cells {
-            spawn_flame(&mut commands, &sprites, flame);
+        if let Some(cell) = bomb.cell().filter(|_| bomb.fuse <= 0.0) {
+            commands.entity(entity).despawn();
+            origins.push((cell, bomb.range));
         }
-        destroyed.extend(explosion.destroyed);
     }
-
+    if origins.is_empty() {
+        return;
+    }
+    let explosion = blast(&mut arena, &origins);
+    for &flame in &explosion.cells {
+        spawn_flame(&mut commands, &sprites, flame);
+    }
     let mut rng = rand::rng();
-    for cell in destroyed {
-        // Two bombs may hit the same block; only the first destroys it and rolls a drop.
-        if arena.get(cell) != Tile::SoftBlock {
-            continue;
-        }
-        arena.set(cell, Tile::Floor);
+    for cell in explosion.destroyed {
         if let Some(e) = arena.soft_entities.remove(&cell) {
             commands.entity(e).despawn();
         }

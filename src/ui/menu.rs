@@ -15,7 +15,6 @@ use crate::network::MenuStatus;
 pub struct MenuForm {
     pub port: String,
     pub address: String,
-    pub focus: Option<Field>,
 }
 
 impl Default for MenuForm {
@@ -23,7 +22,6 @@ impl Default for MenuForm {
         Self {
             port: DEFAULT_PORT.to_string(),
             address: format!("127.0.0.1:{DEFAULT_PORT}"),
-            focus: None,
         }
     }
 }
@@ -52,17 +50,24 @@ impl Plugin for MenuPlugin {
     }
 }
 
-/// Keyboard entry for the focused field; Tab switches fields, Enter hosts/joins.
+fn typing_field(focus: &NavFocus) -> Option<Field> {
+    match focus.0 {
+        Some(UiAction::Focus(field)) => Some(field),
+        _ => None,
+    }
+}
+
+/// Keyboard entry for the focused field; Tab switches fields (Enter is handled by `NavItem`).
 fn type_into_fields(
-    mut commands: Commands,
     mut keys: MessageReader<KeyboardInput>,
     mut form: ResMut<MenuForm>,
+    mut focus: ResMut<NavFocus>,
 ) {
     for key in keys.read() {
         if key.state != ButtonState::Pressed {
             continue;
         }
-        let Some(field) = form.focus else {
+        let Some(field) = typing_field(&focus) else {
             continue;
         };
         let value = match field {
@@ -79,16 +84,11 @@ fn type_into_fields(
                 value.pop();
             }
             Key::Tab => {
-                form.focus = Some(match field {
+                focus.0 = Some(UiAction::Focus(match field {
                     Field::Port => Field::Address,
                     Field::Address => Field::Port,
-                })
+                }))
             }
-            Key::Enter => commands.trigger(match field {
-                Field::Port => UiAction::Host,
-                Field::Address => UiAction::Join,
-            }),
-            Key::Escape => form.focus = None,
             _ => {}
         }
     }
@@ -111,7 +111,14 @@ fn field(parent: &mut ChildSpawnerCommands, label: &str, value: &str, f: Field, 
                     ..default()
                 },
                 BackgroundColor(PANEL),
-                BorderColor::all(if focused { ACCENT } else { BUTTON }),
+                BorderColor::all(if focused { ACCENT } else { BUTTON_HOVER }),
+                NavItem {
+                    id: UiAction::Focus(f),
+                    on_enter: match f {
+                        Field::Port => UiAction::Host,
+                        Field::Address => UiAction::Join,
+                    },
+                },
             ))
             .with_child(text(
                 format!("{value}{}", if focused { "_" } else { "" }),
@@ -180,6 +187,7 @@ fn atlas_image(
 fn rebuild_menu(
     mut commands: Commands,
     form: Res<MenuForm>,
+    nav: Res<NavFocus>,
     status: Res<MenuStatus>,
     volume: Res<GlobalVolume>,
     sprites: Res<SpriteAssets>,
@@ -187,9 +195,10 @@ fn rebuild_menu(
     mut shown: Local<String>,
 ) {
     let sound_on = volume.volume.to_linear() > 0.0;
+    let focus = typing_field(&nav);
     let key = format!(
-        "{}|{}|{:?}|{}|{sound_on}",
-        form.port, form.address, form.focus, status.0
+        "{}|{}|{focus:?}|{}|{sound_on}",
+        form.port, form.address, status.0
     );
     if *shown == key && !roots.is_empty() {
         return;
@@ -198,7 +207,6 @@ fn rebuild_menu(
     for e in &roots {
         commands.entity(e).despawn();
     }
-    let focus = form.focus;
     commands
         .spawn((MenuRoot, screen_root(AppState::Menu)))
         .with_children(|root| {
@@ -241,6 +249,11 @@ fn rebuild_menu(
             button(root, "Local game", UiAction::Local, true);
             root.spawn(text(
                 "P1: Arrows + Space + Enter  |  P2: WASD + LShift + Tab (press LShift in the lobby to join)",
+                15.0,
+                DIM,
+            ));
+            root.spawn(text(
+                "Menus: Arrows to move, Enter to select, type into the focused field",
                 15.0,
                 DIM,
             ));
