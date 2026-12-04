@@ -1,5 +1,6 @@
 //! Sprite-sheet handles, atlas indices (see `assets/sprites/MANIFEST.md`) and animation systems.
 
+use std::collections::HashMap;
 use std::f32::consts::{FRAC_PI_2, PI};
 
 use bevy::prelude::*;
@@ -17,6 +18,15 @@ const ITEM_FRAME: u32 = 48;
 pub const ARENA_FLOOR: usize = 0;
 pub const ARENA_HARD: usize = 1;
 pub const ARENA_SOFT: usize = 2;
+pub const ARENA_EXPLOSIVE: usize = 3;
+const ARENA_TILES: u32 = 4;
+
+/// Arena tilesets (`assets/sprites/arena_<theme>.png`) selectable with the scheme `-T` command.
+pub const THEMES: [&str; 7] = ["classic", "park", "ice", "lava", "keg", "track", "jungle"];
+
+/// Animal sheets (`dog_sheet.png`, `lion_sheet.png`, `gorilla_sheet.png`) share one layout.
+const ANIMAL_COLS: u32 = 4;
+const ANIMAL_ROWS: u32 = 6;
 
 pub const BOMBER_COLS: usize = 6;
 const BOMBER_IDLE_ROW: usize = 0;
@@ -37,7 +47,9 @@ const DEATH_FRAME_SECS: f32 = 0.12;
 
 #[derive(Resource)]
 pub struct SpriteAssets {
+    /// The current round's tileset (one of `themes`).
     pub arena: Handle<Image>,
+    pub themes: HashMap<String, Handle<Image>>,
     pub arena_layout: Handle<TextureAtlasLayout>,
     pub bomber: Handle<Image>,
     pub bomber_layout: Handle<TextureAtlasLayout>,
@@ -45,17 +57,25 @@ pub struct SpriteAssets {
     pub fx_layout: Handle<TextureAtlasLayout>,
     pub items: Handle<Image>,
     pub items_layout: Handle<TextureAtlasLayout>,
+    /// Indexed by `Species as usize`.
+    pub animals: [Handle<Image>; 3],
+    pub animal_layout: Handle<TextureAtlasLayout>,
 }
 
 impl FromWorld for SpriteAssets {
     fn from_world(world: &mut World) -> Self {
         let server = world.resource::<AssetServer>();
-        let (arena, bomber, fx, items) = (
-            server.load("sprites/arena_classic.png"),
+        let themes: HashMap<String, Handle<Image>> = THEMES
+            .iter()
+            .map(|t| (t.to_string(), server.load(format!("sprites/arena_{t}.png"))))
+            .collect();
+        let (bomber, fx, items) = (
             server.load("sprites/bomber_base.png"),
             server.load("sprites/fx_sheet.png"),
             server.load("sprites/items_sheet.png"),
         );
+        let animals =
+            ["dog", "lion", "gorilla"].map(|a| server.load(format!("sprites/{a}_sheet.png")));
         let mut layouts = world.resource_mut::<Assets<TextureAtlasLayout>>();
         let mut grid = |frame, cols, rows| {
             layouts.add(TextureAtlasLayout::from_grid(
@@ -67,11 +87,14 @@ impl FromWorld for SpriteAssets {
             ))
         };
         Self {
-            arena_layout: grid(FRAME, 3, 1),
+            arena_layout: grid(FRAME, ARENA_TILES, 1),
             bomber_layout: grid(FRAME, BOMBER_COLS as u32, 6),
             fx_layout: grid(FRAME, FX_COLS as u32, 4),
             items_layout: grid(ITEM_FRAME, POWERUP_KINDS as u32, 1),
-            arena,
+            animal_layout: grid(FRAME, ANIMAL_COLS, ANIMAL_ROWS),
+            arena: themes["classic"].clone(),
+            themes,
+            animals,
             bomber,
             fx,
             items,
@@ -89,6 +112,26 @@ impl SpriteAssets {
             },
         );
         sprite.custom_size = Some(Vec2::splat(TILE_SIZE));
+        sprite
+    }
+
+    /// Switch the arena tileset; unknown names fall back to `classic`.
+    pub fn use_theme(&mut self, theme: &str) {
+        let handle = self.themes.get(theme).or_else(|| {
+            warn!("Unknown arena theme `{theme}`; using classic");
+            self.themes.get("classic")
+        });
+        if let Some(handle) = handle {
+            self.arena = handle.clone();
+        }
+    }
+
+    pub fn animal(&self, species: Species) -> Sprite {
+        let mut sprite = Self::sprite(&self.animals[species as usize], &self.animal_layout, 0);
+        // The big cats and apes are drawn a bit larger than a tile.
+        if species != Species::Dog {
+            sprite.custom_size = Some(Vec2::splat(TILE_SIZE * 1.2));
+        }
         sprite
     }
 
@@ -164,16 +207,25 @@ pub fn animate_players(
         Has<Dead>,
         &mut BomberAnim,
         &mut Sprite,
+        &mut Transform,
         &mut Visibility,
     )>,
 ) {
     let dt = time.delta_secs();
-    for (player, pos, dead, mut anim, mut sprite, mut vis) in &mut players {
-        // Diseased players flash a sickly green.
-        let sick = !dead
-            && player.diseases.is_sick()
-            && ((time.elapsed_secs() * 8.0) as u32).is_multiple_of(2);
-        sprite.color = if sick {
+    let t = time.elapsed_secs();
+    for (player, pos, dead, mut anim, mut sprite, mut tf, mut vis) in &mut players {
+        // Diseased players flash a sickly green; bitten ones wobble and flash yellow.
+        let blink = ((t * 8.0) as u32).is_multiple_of(2);
+        let stunned = !dead && player.stunned();
+        let sick = !dead && player.diseases.is_sick() && blink;
+        tf.rotation = if stunned {
+            Quat::from_rotation_z(0.25 * (t * 18.0).sin())
+        } else {
+            Quat::IDENTITY
+        };
+        sprite.color = if stunned && blink {
+            Color::srgb(1.0, 0.95, 0.3)
+        } else if sick {
             Color::srgb(0.4, 1.0, 0.2)
         } else {
             PLAYER_COLORS[player.id]

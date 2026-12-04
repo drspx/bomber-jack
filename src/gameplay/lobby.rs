@@ -43,6 +43,7 @@ impl Plugin for LobbyPlugin {
                 Update,
                 (
                     autopilot_ready,
+                    p2_join_key.run_if(|role: Res<Role>| *role == Role::Local),
                     (fill_seats, tick_countdown, publish_lobby)
                         .chain()
                         .run_if(authoritative),
@@ -60,6 +61,25 @@ pub fn fill_bots(seats: &mut Vec<Seat>, n: usize) {
     }
     while seats.len() < n {
         seats.push(Seat::Bot);
+    }
+}
+
+/// Local games: the second keyboard player takes seat 2 (replacing its bot), or gives it back.
+pub fn toggle_keyboard_p2(seats: &mut Vec<Seat>) {
+    let p2 = Seat::Human(KEY_BINDINGS[1]);
+    if let Some(i) = seats.iter().position(|&s| s == p2) {
+        seats[i] = Seat::Bot;
+    } else if seats.len() < 2 {
+        seats.push(p2);
+    } else {
+        seats[1] = p2;
+    }
+}
+
+/// P2's bomb key (Left Shift) joins or leaves; P2 never has to ready up.
+fn p2_join_key(keys: Res<ButtonInput<KeyCode>>, mut seats: ResMut<Seats>) {
+    if keys.just_pressed(KEY_BINDINGS[1].bomb) {
+        toggle_keyboard_p2(&mut seats.0);
     }
 }
 
@@ -103,9 +123,14 @@ pub fn list_maps() -> Vec<String> {
 }
 
 /// The next value after `cur` in `choices`, wrapping around.
-pub fn cycle<T: PartialEq + Clone>(choices: &[T], cur: &T) -> T {
-    let i = choices.iter().position(|c| c == cur).map_or(0, |i| i + 1);
-    choices[i % choices.len()].clone()
+/// Next (or previous) choice after `cur`, wrapping; an unknown `cur` restarts at the first.
+pub fn cycle<T: PartialEq + Clone>(choices: &[T], cur: &T, forward: bool) -> T {
+    let n = choices.len();
+    let i = choices
+        .iter()
+        .position(|c| c == cur)
+        .map_or(0, |i| if forward { i + 1 } else { i + n - 1 });
+    choices[i % n].clone()
 }
 
 fn reset_lobby(mut lobby: ResMut<LobbyState>, mut info: ResMut<LobbyInfo>, role: Res<Role>) {
@@ -232,11 +257,30 @@ mod tests {
     }
 
     #[test]
+    fn keyboard_p2_opts_in_and_out_of_seat_two() {
+        let host = Seat::Human(KEY_BINDINGS[0]);
+        let p2 = Seat::Human(KEY_BINDINGS[1]);
+        let mut seats = vec![host, Seat::Bot, Seat::Bot];
+        toggle_keyboard_p2(&mut seats);
+        assert_eq!(seats, vec![host, p2, Seat::Bot]);
+        assert!(
+            roster(&seats, &LobbyState::default())[1].ready,
+            "P2 never blocks the start"
+        );
+        toggle_keyboard_p2(&mut seats);
+        assert_eq!(seats, vec![host, Seat::Bot, Seat::Bot]);
+        let mut solo = vec![host];
+        toggle_keyboard_p2(&mut solo);
+        assert_eq!(solo, vec![host, p2]);
+    }
+
+    #[test]
     fn settings_cycle_and_maps_are_listed() {
-        assert_eq!(cycle(&ROUND_SECS_CHOICES, &180), 240);
-        assert_eq!(cycle(&ROUND_SECS_CHOICES, &300), 60);
+        assert_eq!(cycle(&ROUND_SECS_CHOICES, &180, true), 240);
+        assert_eq!(cycle(&ROUND_SECS_CHOICES, &300, true), 60);
+        assert_eq!(cycle(&ROUND_SECS_CHOICES, &60, false), 300);
         assert_eq!(
-            cycle(&WINS_CHOICES, &7),
+            cycle(&WINS_CHOICES, &7, true),
             1,
             "unknown values restart the cycle"
         );

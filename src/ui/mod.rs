@@ -55,17 +55,37 @@ pub enum UiAction {
     ToggleReady,
     Leave,
     Change(Setting),
+    ChangeBack(Setting),
+}
+
+/// Keyboard focus, named by the focused item's `id` so it survives screen rebuilds.
+#[derive(Resource, Default)]
+pub struct NavFocus(pub Option<UiAction>);
+
+/// A keyboard-focusable widget: `id` names it, `on_enter` fires when Enter is pressed on it.
+#[derive(Component, Clone, Copy)]
+pub struct NavItem {
+    pub id: UiAction,
+    pub on_enter: UiAction,
 }
 
 pub struct UiPlugin;
 
 impl Plugin for UiPlugin {
     fn build(&self, app: &mut App) {
-        app.add_observer(handle_action).add_plugins((
-            menu::MenuPlugin,
-            lobby::LobbyUiPlugin,
-            hud::HudPlugin,
-        ));
+        app.init_resource::<NavFocus>()
+            .add_observer(handle_action)
+            .add_systems(OnEnter(AppState::Menu), focus_on(UiAction::Local))
+            .add_systems(OnEnter(AppState::Lobby), focus_on(UiAction::ToggleReady))
+            .add_systems(
+                Update,
+                (keyboard_nav, highlight_focus)
+                    .chain()
+                    .run_if(|s: Res<State<AppState>>| {
+                        matches!(s.get(), AppState::Menu | AppState::Lobby)
+                    }),
+            )
+            .add_plugins((menu::MenuPlugin, lobby::LobbyUiPlugin, hud::HudPlugin));
     }
 }
 
@@ -100,10 +120,17 @@ pub fn button(
     if !enabled {
         return;
     }
-    b.observe(move |mut click: On<PointerClick>, mut commands: Commands| {
-        click.propagate(false);
-        commands.trigger(action);
+    b.insert(NavItem {
+        id: action,
+        on_enter: action,
     })
+    .observe(
+        move |mut click: On<PointerClick>, mut commands: Commands, mut focus: ResMut<NavFocus>| {
+            click.propagate(false);
+            focus.0 = Some(action);
+            commands.trigger(action);
+        },
+    )
     .observe(
         |over: On<PointerOver>, mut q: Query<&mut BackgroundColor>| {
             if let Ok(mut bg) = q.get_mut(over.entity) {
@@ -135,6 +162,84 @@ pub fn screen_root(state: AppState) -> impl Bundle {
     )
 }
 
+fn focus_on(action: UiAction) -> impl Fn(ResMut<NavFocus>) {
+    move |mut focus| focus.0 = Some(action)
+}
+
+/// Up/Down (and Left/Right) walk the focusable items in reading order, Enter activates the
+/// focused one; on a lobby setting Left/Right cycle its value instead.
+fn keyboard_nav(
+    mut commands: Commands,
+    keys: Res<ButtonInput<KeyCode>>,
+    mut focus: ResMut<NavFocus>,
+    items: Query<(&NavItem, &UiGlobalTransform)>,
+    sounds: Res<SoundAssets>,
+) {
+    let mut list: Vec<_> = items.iter().map(|(n, t)| (t.translation, *n)).collect();
+    if list.is_empty() {
+        return;
+    }
+    // Rounding y keeps side-by-side buttons on one row despite sub-pixel differences.
+    list.sort_by(|(a, _), (b, _)| {
+        ((a.y / 4.0).round() as i32, a.x)
+            .partial_cmp(&((b.y / 4.0).round() as i32, b.x))
+            .unwrap()
+    });
+    let cur = focus
+        .0
+        .and_then(|id| list.iter().position(|(_, n)| n.id == id));
+    let current = cur.map(|i| list[i].1);
+    let (left, right) = (
+        keys.just_pressed(KeyCode::ArrowLeft),
+        keys.just_pressed(KeyCode::ArrowRight),
+    );
+    let mut step = 0isize;
+    if let Some(NavItem {
+        id: UiAction::Change(setting),
+        ..
+    }) = current
+    {
+        if left {
+            commands.trigger(UiAction::ChangeBack(setting));
+        }
+        if right {
+            commands.trigger(UiAction::Change(setting));
+        }
+    } else {
+        step += isize::from(right) - isize::from(left);
+    }
+    step += isize::from(keys.just_pressed(KeyCode::ArrowDown))
+        - isize::from(keys.just_pressed(KeyCode::ArrowUp));
+    if step != 0 {
+        let n = list.len() as isize;
+        let i = match cur {
+            Some(i) => (i as isize + step).rem_euclid(n),
+            None if step > 0 => 0,
+            None => n - 1,
+        };
+        focus.0 = Some(list[i as usize].1.id);
+        play(&mut commands, &sounds.click, 0.2);
+    }
+    if keys.any_just_pressed([KeyCode::Enter, KeyCode::NumpadEnter])
+        && let Some(item) = current
+    {
+        commands.trigger(item.on_enter);
+    }
+}
+
+fn highlight_focus(focus: Res<NavFocus>, mut items: Query<(&NavItem, &mut BorderColor)>) {
+    for (item, mut border) in &mut items {
+        let want = BorderColor::all(if focus.0 == Some(item.id) {
+            ACCENT
+        } else {
+            BUTTON_HOVER
+        });
+        if *border != want {
+            *border = want;
+        }
+    }
+}
+
 pub fn player_name(slot: u8) -> String {
     format!("P{}", slot + 1)
 }
@@ -146,7 +251,8 @@ pub fn player_color(slot: u8) -> Color {
 fn handle_action(
     action: On<UiAction>,
     mut commands: Commands,
-    mut form: ResMut<menu::MenuForm>,
+    form: Res<menu::MenuForm>,
+    mut focus: ResMut<NavFocus>,
     mut status: ResMut<MenuStatus>,
     role: Res<Role>,
     mut settings: ResMut<MatchSettings>,
@@ -178,7 +284,7 @@ fn handle_action(
             Ok(())
         }
         UiAction::Focus(field) => {
-            form.focus = Some(field);
+            focus.0 = Some(UiAction::Focus(field));
             Ok(())
         }
         UiAction::ToggleReady => {
@@ -189,9 +295,10 @@ fn handle_action(
             commands.set_state(AppState::Menu);
             Ok(())
         }
-        UiAction::Change(setting) => {
+        UiAction::Change(setting) | UiAction::ChangeBack(setting) => {
             if *role != Role::Client {
-                change_setting(&mut settings, setting);
+                let forward = matches!(*action, UiAction::Change(_));
+                change_setting(&mut settings, setting, forward);
             }
             Ok(())
         }
@@ -201,18 +308,15 @@ fn handle_action(
     }
 }
 
-pub fn change_setting(s: &mut MatchSettings, setting: Setting) {
+pub fn change_setting(s: &mut MatchSettings, setting: Setting, forward: bool) {
     match setting {
-        Setting::Map => s.map = cycle(&list_maps(), &s.map),
-        Setting::RoundTime => s.round_secs = cycle(&ROUND_SECS_CHOICES, &s.round_secs),
+        Setting::Map => s.map = cycle(&list_maps(), &s.map, forward),
+        Setting::RoundTime => s.round_secs = cycle(&ROUND_SECS_CHOICES, &s.round_secs, forward),
         Setting::SuddenDeath => s.sudden_death = !s.sudden_death,
-        Setting::Wins => s.wins_needed = cycle(&WINS_CHOICES, &s.wins_needed),
+        Setting::Wins => s.wins_needed = cycle(&WINS_CHOICES, &s.wins_needed, forward),
         Setting::Seats => {
-            s.seats = if usize::from(s.seats) >= MAX_PLAYERS {
-                MIN_SEATS
-            } else {
-                s.seats + 1
-            }
+            let seats: Vec<u8> = (MIN_SEATS..=MAX_PLAYERS as u8).collect();
+            s.seats = cycle(&seats, &s.seats, forward);
         }
     }
 }
@@ -229,16 +333,18 @@ mod tests {
     #[test]
     fn settings_cycle_through_their_choices() {
         let mut s = MatchSettings::default();
-        change_setting(&mut s, Setting::RoundTime);
-        change_setting(&mut s, Setting::Wins);
-        change_setting(&mut s, Setting::SuddenDeath);
+        change_setting(&mut s, Setting::RoundTime, true);
+        change_setting(&mut s, Setting::Wins, true);
+        change_setting(&mut s, Setting::SuddenDeath, true);
         assert_eq!(
             (s.round_secs, s.wins_needed, s.sudden_death),
             (240, 5, false)
         );
         s.seats = 10;
-        change_setting(&mut s, Setting::Seats);
+        change_setting(&mut s, Setting::Seats, true);
         assert_eq!(s.seats, MIN_SEATS);
+        change_setting(&mut s, Setting::Seats, false);
+        assert_eq!(usize::from(s.seats), MAX_PLAYERS);
         assert_eq!(format_clock(179.2), "3:00");
         assert_eq!(format_clock(0.0), "0:00");
     }

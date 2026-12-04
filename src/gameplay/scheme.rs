@@ -4,11 +4,11 @@ use std::str::FromStr;
 
 use bevy::prelude::*;
 
-use crate::shared::MAX_PLAYERS;
+use crate::shared::{MAX_PLAYERS, Species};
 
 pub const SCHEME_COLS: usize = 15;
 pub const SCHEME_ROWS: usize = 11;
-pub const POWERUP_KINDS: usize = 13;
+pub const POWERUP_KINDS: usize = 14;
 
 /// Raw cell from a `-R` row string; resolved into a `Tile` when the arena is built.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -61,6 +61,12 @@ pub struct SchemeData {
     pub cells: [[SchemeCell; SCHEME_COLS]; SCHEME_ROWS],
     pub spawns: [Option<SchemeSpawn>; MAX_PLAYERS],
     pub powerups: [PowerupRule; POWERUP_KINDS],
+    /// Arena tileset name (`assets/sprites/arena_<theme>.png`), from `-T`.
+    pub theme: String,
+    /// Animal spawn points in interior coordinates, from `-D` (dog), `-L` (lion), `-G` (gorilla).
+    pub animals: Vec<(Species, IVec2)>,
+    /// Percentage (`0..=100`) of soft blocks that are explosive, from `-E`.
+    pub explosive: u8,
 }
 
 impl Default for SchemeData {
@@ -75,7 +81,8 @@ impl Default for SchemeData {
             }
         }
         let spawn = |x, y| Some(SchemeSpawn { x, y, team: 0 });
-        let weights = [10, 10, 4, 5, 8, 4, 4, 3, 2, 2, 3, 2, 3];
+        // The Jackpot (13) weight is ignored: it drops through its own `JACKPOT_CHANCE` roll.
+        let weights = [10, 10, 4, 5, 8, 4, 4, 3, 2, 2, 3, 2, 3, 1];
         Self {
             version: 2,
             name: "Classic Arena".into(),
@@ -97,6 +104,9 @@ impl Default for SchemeData {
                 weight,
                 ..default()
             }),
+            theme: "classic".into(),
+            animals: Vec::new(),
+            explosive: 0,
         }
     }
 }
@@ -120,6 +130,9 @@ impl FromStr for SchemeData {
             cells: [[SchemeCell::Empty; SCHEME_COLS]; SCHEME_ROWS],
             spawns: [None; MAX_PLAYERS],
             powerups: [PowerupRule::default(); POWERUP_KINDS],
+            theme: "classic".into(),
+            animals: Vec::new(),
+            explosive: 0,
         };
         let mut rows_seen = [false; SCHEME_ROWS];
 
@@ -202,6 +215,34 @@ impl FromStr for SchemeData {
                     }
                     scheme.spawns[id] = Some(SchemeSpawn { x, y, team });
                 }
+                "-E" => {
+                    let e: u32 = field(&parts, 1, "explosive percentage").map_err(err)?;
+                    scheme.explosive = e.min(100) as u8;
+                }
+                "-T" => {
+                    let theme = parts.get(1).map_or("", |t| t.trim());
+                    if theme.is_empty()
+                        || !theme.chars().all(|c| c.is_ascii_alphanumeric() || c == '_')
+                    {
+                        return Err(err(format!("invalid theme `{theme}`")));
+                    }
+                    scheme.theme = theme.to_ascii_lowercase();
+                }
+                "-D" | "-L" | "-G" => {
+                    let (species, what) = match cmd.as_str() {
+                        "-D" => (Species::Dog, "dog"),
+                        "-L" => (Species::Lion, "lion"),
+                        _ => (Species::Gorilla, "gorilla"),
+                    };
+                    let x: i32 = field(&parts, 1, &format!("{what} x")).map_err(err)?;
+                    let y: i32 = field(&parts, 2, &format!("{what} y")).map_err(err)?;
+                    if !(0..SCHEME_COLS as i32).contains(&x)
+                        || !(0..SCHEME_ROWS as i32).contains(&y)
+                    {
+                        return Err(err(format!("{what} ({x},{y}) out of range")));
+                    }
+                    scheme.animals.push((species, IVec2::new(x, y)));
+                }
                 "-P" => {
                     let id: usize = field(&parts, 1, "powerup id").map_err(err)?;
                     if id >= POWERUP_KINDS {
@@ -238,6 +279,14 @@ impl SchemeData {
             .map(|s| IVec2::new(s.x + 1, s.y + 1))
             .collect()
     }
+
+    /// Animal spawn cells in world-grid coordinates, in file order (which is also their id).
+    pub fn world_animals(&self) -> Vec<(Species, IVec2)> {
+        self.animals
+            .iter()
+            .map(|&(s, c)| (s, c + IVec2::ONE))
+            .collect()
+    }
 }
 
 #[cfg(test)]
@@ -265,9 +314,19 @@ mod tests {
         for row in 1..SCHEME_ROWS {
             src.push_str(&format!("-R,{row},{}\n", " ".repeat(SCHEME_COLS)));
         }
-        src.push_str("-S,3,4,5,1\n-P,7,1,2,1,9\n");
+        src.push_str("-S,3,4,5,1\n-P,7,1,2,1,9\n-T,Park\n-D,2,3\n-L,14,10\n-G,0,0\n-E,30\n");
         let s: SchemeData = src.parse().unwrap();
         assert_eq!(s.name, "Test, with comma");
+        assert_eq!(s.theme, "park");
+        assert_eq!(s.explosive, 30);
+        assert_eq!(
+            s.world_animals(),
+            vec![
+                (Species::Dog, IVec2::new(3, 4)),
+                (Species::Lion, IVec2::new(15, 11)),
+                (Species::Gorilla, IVec2::new(1, 1)),
+            ]
+        );
         assert_eq!(
             s.cells[0][..5],
             [
@@ -312,5 +371,52 @@ mod tests {
         assert!(bad_cell.parse::<SchemeData>().is_err());
         let bad_spawn = CLASSIC.replace("-S,0,0,0,0", "-S,0,15,0,0");
         assert!(bad_spawn.parse::<SchemeData>().is_err());
+        assert!(format!("{CLASSIC}-D,15,0\n").parse::<SchemeData>().is_err());
+        assert!(format!("{CLASSIC}-L,0,11\n").parse::<SchemeData>().is_err());
+        assert!(format!("{CLASSIC}-G,x,1\n").parse::<SchemeData>().is_err());
+        assert!(format!("{CLASSIC}-T,../x\n").parse::<SchemeData>().is_err());
+    }
+
+    /// Every shipped map parses, uses a known tileset, and has all spawns (players and animals) on
+    /// open ground that's connected, so nobody starts walled off.
+    #[test]
+    fn shipped_maps_are_playable() {
+        use super::super::grid::Arena;
+        use super::super::sprites::THEMES;
+        use crate::shared::{Dir, Tile};
+        let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("assets/maps");
+        let mut seen = 0;
+        for entry in std::fs::read_dir(dir).unwrap() {
+            let path = entry.unwrap().path();
+            if path.extension().is_none_or(|e| e != "sch") {
+                continue;
+            }
+            seen += 1;
+            let name = path.display();
+            let scheme: SchemeData = std::fs::read_to_string(&path).unwrap().parse().unwrap();
+            assert!(THEMES.contains(&scheme.theme.as_str()), "{name}: theme");
+            assert_eq!(scheme.world_spawns().len(), MAX_PLAYERS, "{name}: spawns");
+            let arena = Arena::from_scheme(&scheme, &mut rand::rng());
+            let starts: Vec<IVec2> = scheme
+                .world_spawns()
+                .into_iter()
+                .chain(scheme.world_animals().into_iter().map(|(_, c)| c))
+                .collect();
+            let mut reached = std::collections::HashSet::from([starts[0]]);
+            let mut stack = vec![starts[0]];
+            while let Some(c) = stack.pop() {
+                for d in Dir::ALL {
+                    let n = c + d.grid_delta();
+                    if arena.get(n) != Tile::HardBlock && reached.insert(n) {
+                        stack.push(n);
+                    }
+                }
+            }
+            for s in starts {
+                assert_eq!(arena.get(s), Tile::Floor, "{name}: start {s} blocked");
+                assert!(reached.contains(&s), "{name}: start {s} unreachable");
+            }
+        }
+        assert!(seen >= 4, "expected the new maps too, found {seen}");
     }
 }

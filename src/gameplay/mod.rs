@@ -1,3 +1,4 @@
+pub mod animal;
 pub mod audio;
 pub mod bomb;
 pub mod bots;
@@ -21,7 +22,7 @@ use player::{
 };
 use round::{RoundState, Scoreboard};
 use scheme::SchemeData;
-use sprites::{ARENA_FLOOR, ARENA_HARD, ARENA_SOFT, BomberAnim, SpriteAssets};
+use sprites::{ARENA_EXPLOSIVE, ARENA_FLOOR, ARENA_HARD, ARENA_SOFT, BomberAnim, SpriteAssets};
 
 /// Everything despawned on round reset.
 #[derive(Component)]
@@ -39,11 +40,11 @@ pub enum Seat {
 pub struct Seats(pub Vec<Seat>);
 
 impl Default for Seats {
-    /// Local mode: the shared-keyboard players (see `player::KEY_BINDINGS`), then 2 bots.
+    /// Local mode: P1 on the keyboard (see `player::KEY_BINDINGS`), then 3 bots.
     fn default() -> Self {
         Self(vec![
             Seat::Human(KEY_BINDINGS[0]),
-            Seat::Human(KEY_BINDINGS[1]),
+            Seat::Bot,
             Seat::Bot,
             Seat::Bot,
         ])
@@ -115,6 +116,7 @@ impl Plugin for GameplayPlugin {
                     sprites::animate_players,
                     sprites::animate_bombs,
                     sprites::animate_flames,
+                    animal::animate_animals,
                     round::animate_walls,
                     reset_round_on_key
                         .run_if(in_state(AppState::Match))
@@ -130,6 +132,8 @@ impl Plugin for GameplayPlugin {
                         bots::bot_think,
                         bomb::player_actions,
                         player::move_players,
+                        animal::move_animals,
+                        animal::animal_attacks,
                         bomb::kick_bombs,
                         player::update_passable_bombs,
                         bomb::move_bombs,
@@ -145,6 +149,7 @@ impl Plugin for GameplayPlugin {
                         items::tick_diseases,
                         items::spread_diseases,
                         player::kill_players_in_flames,
+                        animal::kill_animals_in_flames,
                     )
                         .chain(),
                     round::tick_round,
@@ -211,6 +216,7 @@ pub fn spawn_arena(commands: &mut Commands, arena: &mut Arena, sprites: &SpriteA
                 Tile::Floor => continue,
                 Tile::HardBlock => ARENA_HARD,
                 Tile::SoftBlock => ARENA_SOFT,
+                Tile::ExplosiveBlock => ARENA_EXPLOSIVE,
             };
             let e = commands
                 .spawn((
@@ -219,7 +225,7 @@ pub fn spawn_arena(commands: &mut Commands, arena: &mut Arena, sprites: &SpriteA
                     Transform::from_translation(pos.extend(1.0)),
                 ))
                 .id();
-            if tile == Tile::SoftBlock {
+            if tile.is_soft() {
                 arena.soft_entities.insert(cell, e);
             }
         }
@@ -278,7 +284,7 @@ fn start_round(
     mut commands: Commands,
     mut arena: ResMut<Arena>,
     scheme: Res<SchemeData>,
-    sprites: Res<SpriteAssets>,
+    mut sprites: ResMut<SpriteAssets>,
     seats: Res<Seats>,
     autopilot: Res<Autopilot>,
     settings: Res<MatchSettings>,
@@ -286,8 +292,10 @@ fn start_round(
     mut state: ResMut<RoundState>,
     mut score: ResMut<Scoreboard>,
 ) {
+    sprites.use_theme(&scheme.theme);
     *arena = Arena::from_scheme(&scheme, &mut rand::rng());
     spawn_arena(&mut commands, &mut arena, &sprites);
+    animal::spawn_animals(&mut commands, &sprites, &scheme);
     for (id, &seat) in seats.0.iter().enumerate() {
         let seat = match seat {
             Seat::Human(keys) if autopilot.0 && keys == KEY_BINDINGS[0] => Seat::Bot,
@@ -306,7 +314,7 @@ pub fn restart_round(
     round_entities: Query<Entity, With<RoundEntity>>,
     arena: ResMut<Arena>,
     scheme: Res<SchemeData>,
-    sprites: Res<SpriteAssets>,
+    sprites: ResMut<SpriteAssets>,
     seats: Res<Seats>,
     autopilot: Res<Autopilot>,
     settings: Res<MatchSettings>,

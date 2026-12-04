@@ -6,6 +6,7 @@ use std::collections::{HashMap, HashSet, VecDeque};
 use bevy::prelude::*;
 use rand::RngExt;
 
+use super::animal::Animal;
 use super::bomb::{Bomb, Flame};
 use super::grid::{Arena, propagate_explosion};
 use super::items::{Disease, Item};
@@ -19,7 +20,7 @@ pub struct Bot {
 
 /// Breadth-first search over `walkable` cells. Returns the first step from `start` toward the
 /// nearest cell satisfying `goal` (`start` itself if it already does).
-fn first_step(
+pub(super) fn first_step(
     start: IVec2,
     walkable: impl Fn(IVec2) -> bool,
     goal: impl Fn(IVec2) -> bool,
@@ -70,6 +71,7 @@ pub fn bot_think(
     flames: Query<&Flame>,
     items: Query<&Item>,
     players: Query<(Entity, &SimPos), (With<Player>, Without<Dead>)>,
+    animals: Query<&Animal>,
     mut bots: Query<(Entity, &Player, &SimPos, &mut PlayerInput, &mut Bot), Without<Dead>>,
 ) {
     let grounded: Vec<(IVec2, &Bomb)> = bombs.iter().filter_map(|b| Some((b.cell()?, b))).collect();
@@ -82,6 +84,16 @@ pub fn bot_think(
                 .iter()
                 .map(|f| f.cell),
         );
+    }
+    // Keep clear of animals: their tile and the one they're heading for, and every tile next
+    // to a lion or gorilla (one kills, the other has long arms).
+    for animal in animals.iter().filter(|a| a.alive) {
+        let cell = world_to_cell(animal.pos);
+        danger.insert(cell);
+        danger.insert(cell + animal.facing.grid_delta());
+        if animal.species != Species::Dog {
+            danger.extend(Dir::ALL.map(|d| cell + d.grid_delta()));
+        }
     }
     let item_cells: HashSet<IVec2> = items.iter().map(|i| i.cell).collect();
     let mut rng = rand::rng();
@@ -102,7 +114,7 @@ pub fn bot_think(
         let next_to_soft = |c: IVec2| {
             Dir::ALL
                 .iter()
-                .any(|d| arena.get(c + d.grid_delta()) == Tile::SoftBlock)
+                .any(|d| arena.get(c + d.grid_delta()).is_soft())
         };
 
         // Flames hit the whole hitbox, so any overlapped danger cell counts.

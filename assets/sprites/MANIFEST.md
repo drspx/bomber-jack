@@ -5,10 +5,11 @@ All sprites must use a **1997 pre-rendered 3D CGI clay/plastic aesthetic** (see 
 
 The bomber is an original character (a demolition worker with hard hat, headlamp, goggles and respirator), not a copy of any existing game's mascot.
 
-## 1. `assets/sprites/arena_classic.png` (192 x 64 px — 3 columns x 1 row of 64x64 tiles)
+## 1. `assets/sprites/arena_classic.png` (256 x 64 px — 4 columns x 1 row of 64x64 tiles)
 - **Index 0 (`0,0`):** Dark metallic riveted floor plate
 - **Index 1 (`64,0`):** Beveled steel indestructible pillar (`HardBlock`) with subtle hazard stripes
 - **Index 2 (`128,0`):** Cracked wooden crate / soft brick block (`SoftBlock`)
+- **Index 3 (`192,0`):** Explosive soft block (`ExplosiveBlock`, maps with `-E`). The placeholders default to the soft block reddened, with a yellow hazard sign and a bomb on it
 
 ## 2. `assets/sprites/bomber_base.png` (384 x 384 px — 6 columns x 6 rows of 64x64 frames)
 *Render character in neutral white/light-grey suit so Bevy can color-tint `Sprite.color` for all 10 players.*
@@ -25,13 +26,29 @@ The bomber is an original character (a demolition worker with hard hat, headlamp
 - **Row 2 (`8..11`):** Explosion Horizontal Beam (4 frames; rotate 90° in Bevy for Vertical)
 - **Row 3 (`12..15`):** Explosion End-Cap pointing Right (4 frames; rotate 90°/180°/270° in Bevy for Down/Left/Up)
 
-## 4. `assets/sprites/items_sheet.png` (624 x 48 px — 13 columns x 1 row of 48x48 icons)
-*Indices 0..12 match `powerup_id` in `SCH_PARSER_SPEC.md`:*
-- `0`: Extra Bomb | `1`: Extended Flame | `2`: Skull (Disease) | `3`: Kick (Boot) | `4`: Skate | `5`: Punch (Boxing Glove) | `6`: Blue Hand (Grab) | `7`: Spooge (Line Bomb) | `8`: Golden Boy (Gold Flame) | `9`: Trigger (Remote) | `10`: Jelly (Blue Blob) | `11`: Super Bad Disease (Purple/Green Skull) | `12`: Random (`?`)
+## 4. `assets/sprites/items_sheet.png` (672 x 48 px — 14 columns x 1 row of 48x48 icons)
+*Indices 0..13 match `powerup_id` in `SCH_PARSER_SPEC.md`:*
+- `0`: Extra Bomb | `1`: Extended Flame | `2`: Skull (Disease) | `3`: Kick (Boot) | `4`: Skate | `5`: Punch (Boxing Glove) | `6`: Blue Hand (Grab) | `7`: Spooge (Line Bomb) | `8`: Golden Boy (Gold Flame) | `9`: Trigger (Remote) | `10`: Jelly (Blue Blob) | `11`: Super Bad Disease (Purple/Green Skull) | `12`: Random (`?`) | `13`: Jackpot (gold star, `x10`)
 
-## 5. Generation Pipeline (local, Apple Silicon)
+## 5. Themed arenas: `arena_park.png`, `arena_ice.png`, `arena_lava.png`, `arena_keg.png`, `arena_track.png`, `arena_jungle.png`
+Same layout as `arena_classic.png` (floor, `HardBlock`, `SoftBlock`, `ExplosiveBlock`), selected per map with the scheme `-T` command:
+- **park:** mown grass / hedge block / hay bale
+- **ice:** cracked ice / ice block / snow drift
+- **lava:** cracked basalt with glowing seams / obsidian block / smouldering rock
+- **keg:** warehouse planks with spilled powder / stone-brick pillar / wooden keg / red TNT keg
+- **track:** asphalt with lane markings / tyre stack / orange-white striped barrier
+- **jungle:** leafy jungle soil / mossy vine-covered temple stone / rope-lashed bamboo crate
 
-Tools live in `~/.local/bin` (`export PATH=$HOME/.local/bin:$PATH`). Put intermediates in `assets/sprites/_work/` (git-ignored); commit only the four final sheets.
+## 6. `assets/sprites/dog_sheet.png` (256 x 384 px — 4 columns x 6 rows of 64x64 frames)
+- **Row 0:** Walk Down (front) · **Row 1:** Walk Up (back) · **Row 2:** Walk Left · **Row 3:** Walk Right
+- **Row 4:** Bite (front, mouth open)
+- **Row 5:** Death (X eyes, keeling over, fading, smoke puff)
+
+`lion_sheet.png` (golden lion with a shaggy mane) and `gorilla_sheet.png` (dark silverback) use the same layout. Row 4 is the attack: the lion chomps (jaws open/shut) and the gorilla raises both fists then slams them down. Both are drawn at 1.2x tile size in game.
+
+## 7. Generation Pipeline (local, Apple Silicon)
+
+Tools live in `~/.local/bin` (`export PATH=$HOME/.local/bin:$PATH`). Put intermediates in `assets/sprites/_work/` (git-ignored); commit only the final sheets.
 
 1. **Generate** with FLUX.2 via `mflux` (first run downloads several GB from huggingface.co). Prefix every prompt with the `AESTHETIC.md` style string and render at 512x512:
    ```sh
@@ -54,4 +71,4 @@ Tools live in `~/.local/bin` (`export PATH=$HOME/.local/bin:$PATH`). Put interme
    magick _work/row{0,1,2,3,4,5}.png -append -depth 8 PNG32:bomber_base.png
    ```
 
-**Current sheets** are procedural ImageMagick placeholders from `tools/sprites/placeholder_sprites.sh` (same layout and indices, reproducible, ~20 s). They were used because huggingface.co was unreachable from the dev machine when Phase 2 was built; regenerate with the steps above to replace them.
+**Current sheets** are procedural ImageMagick placeholders from `tools/sprites/placeholder_sprites.sh` (same layout and indices, reproducible, ~20 s). Pass sheet names to regenerate only some of them, e.g. `tools/sprites/placeholder_sprites.sh assets/sprites arena_park dog_sheet`. They were used because huggingface.co was unreachable from the dev machine when Phase 2 was built; regenerate with the steps above to replace them.

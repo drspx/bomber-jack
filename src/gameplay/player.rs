@@ -22,6 +22,8 @@ pub struct Player {
     pub trigger: bool,
     pub golden: bool,
     pub diseases: Diseases,
+    /// Seconds left of a dog bite or gorilla punch: stunned while above `STUN_GRACE_SECS`, bite-proof until 0.
+    pub stun: f32,
 }
 
 impl Player {
@@ -40,7 +42,13 @@ impl Player {
             trigger: false,
             golden: false,
             diseases: Diseases::default(),
+            stun: 0.0,
         }
+    }
+
+    /// Bitten by a dog or punched by a gorilla: can't move, bomb or act.
+    pub fn stunned(&self) -> bool {
+        self.stun > STUN_GRACE_SECS
     }
 
     /// Movement speed in tiles/s after Hyper-Speed / Sloth.
@@ -275,6 +283,9 @@ pub fn move_players(
         let Some(mut dir) = input.dir else {
             continue;
         };
+        if player.stunned() {
+            continue;
+        }
         if player.diseases.has(Disease::Reverse) {
             dir = dir.opposite();
         }
@@ -308,12 +319,17 @@ pub fn update_passable_bombs(
 /// Inset applied to flame tiles so grazing a flame's edge isn't lethal.
 const FLAME_HIT_INSET: f32 = 10.0;
 
+/// Max center distance (per axis) at which a flame tile hits a player-sized body.
+pub fn flame_reach() -> f32 {
+    PLAYER_HALF + TILE_SIZE / 2.0 - FLAME_HIT_INSET
+}
+
 pub fn kill_players_in_flames(
     mut commands: Commands,
     flames: Query<&Flame>,
     players: Query<(Entity, &SimPos), (With<Player>, Without<Dead>)>,
 ) {
-    let reach = PLAYER_HALF + TILE_SIZE / 2.0 - FLAME_HIT_INSET;
+    let reach = flame_reach();
     for (entity, pos) in &players {
         let hit = flames.iter().any(|f| {
             let d = (pos.cur - cell_to_world(f.cell)).abs();

@@ -15,8 +15,13 @@ Original *Atomic Bomberman* arenas are stored as plain-text `.SCH` files using l
   - ` ` (space) or `_` = Empty Floor (`Floor`)
 - **`-S,<player_id>,<x>,<y>,<team>`**: Defines spawn coordinates (`x` in `0..14`, `y` in `0..10`) for player `0` through `9`.
   - **Spawn Protection Rule:** Every tile at `(x, y)` and its 4 orthogonal neighbors `(x±1, y)`, `(x, y±1)` (if not a `#` Solid Pillar) MUST be forced to `Floor` after `-R` generation so no player spawns boxed in.
+- **`-T,<theme>`** *(Bomber Jack extension)*: Arena tileset, loaded from `assets/sprites/arena_<theme>.png`. Built-in themes: `classic` (default), `park`, `ice`, `lava`, `keg`, `track`, `jungle`. Names are letters, digits and `_` only (case-insensitive); unknown themes fall back to `classic` with a warning.
+- **`-D,<x>,<y>`** *(Bomber Jack extension, repeatable)*: Dog spawn in interior coordinates (same ranges as `-S`). Dog spawns get the same spawn protection as players. Dogs chase players within 5 tiles and bite (2 s stun); grounded bombs block them, and flames or a Sudden Death wall kill them.
+- **`-L,<x>,<y>`** *(Bomber Jack extension, repeatable)*: Lion spawn, same rules as `-D`. Lions chase players within 6 tiles and **kill** on contact.
+- **`-G,<x>,<y>`** *(Bomber Jack extension, repeatable)*: Gorilla spawn, same rules as `-D`. Gorillas chase within 5 tiles, can climb onto and walk across soft blocks, and punch (2 s stun) from up to 56 px.
+- **`-E,<percent>`** *(Bomber Jack extension)*: Percentage (`0` to `100`, default `0`) of generated soft blocks (from `.` or `:`) that are **explosive**. When a flame destroys one, it explodes with range `2` from its own tile. That flame can destroy more blocks and set off other explosive blocks in the same tick. Explosive blocks drop items like normal soft blocks.
 - **`-P,<powerup_id>,<born_with>,<override_value>,<forbid>,<weight>`**: Configures power-ups:
-  - `powerup_id` (`0..11`):
+  - `powerup_id` (`0..13`):
     - `0` = Extra Bomb
     - `1` = Extended Flame
     - `2` = Skull / Disease
@@ -30,6 +35,7 @@ Original *Atomic Bomberman* arenas are stored as plain-text `.SCH` files using l
     - `10` = Jelly (Rubber Bomb)
     - `11` = Super Bad Disease
     - `12` = Random (`?`)
+    - `13` = Jackpot (golden star, Bomber Jack extension): its `weight` is ignored. `1%` of item drops are a Jackpot unless it is forbidden.
   - `born_with` (`u8`): Number of this power-up every player starts the round with.
   - `override_value` (`i8`): If `>= 0`, overrides the default cap/count; `-1` uses default.
   - `forbid` (`0` or `1`): If `1`, item never drops from soft blocks.

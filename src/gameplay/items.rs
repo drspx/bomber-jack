@@ -28,6 +28,8 @@ pub enum Powerup {
     Jelly,
     SuperBad,
     Random,
+    /// Rare golden drop (`JACKPOT_CHANCE` of item drops): `JACKPOT_POWERUPS` random good power-ups.
+    Jackpot,
 }
 
 impl Powerup {
@@ -45,10 +47,15 @@ impl Powerup {
         Powerup::Jelly,
         Powerup::SuperBad,
         Powerup::Random,
+        Powerup::Jackpot,
     ];
 
     pub fn id(self) -> usize {
         self as usize
+    }
+
+    fn is_curse(self) -> bool {
+        matches!(self, Powerup::Skull | Powerup::SuperBad)
     }
 }
 
@@ -171,12 +178,18 @@ pub fn random_curses(n: usize, rng: &mut impl Rng) -> Vec<Disease> {
     picked
 }
 
-/// `ITEM_DROP_CHANCE` roll, then a weighted pick among the scheme's non-forbidden power-ups.
+/// `ITEM_DROP_CHANCE` roll, then a `JACKPOT_CHANCE` roll for the golden Jackpot (unless
+/// forbidden), else a weighted pick among the scheme's non-forbidden power-ups.
 pub fn roll_drop(rules: &[PowerupRule; POWERUP_KINDS], rng: &mut impl Rng) -> Option<Powerup> {
     if !rng.random_bool(ITEM_DROP_CHANCE) {
         return None;
     }
+    if !rules[Powerup::Jackpot.id()].forbid && rng.random_bool(JACKPOT_CHANCE) {
+        return Some(Powerup::Jackpot);
+    }
+    // The Jackpot only drops through its own roll above, never by weight.
     let weight = |r: &PowerupRule| if r.forbid { 0 } else { r.weight };
+    let rules = &rules[..Powerup::Jackpot.id()];
     let total: u32 = rules.iter().map(weight).sum();
     if total == 0 {
         return None;
@@ -204,10 +217,27 @@ pub fn apply_powerup(
         Powerup::Random => {
             let pool: Vec<Powerup> = Powerup::ALL
                 .into_iter()
-                .filter(|&k| k != Powerup::Random && !rules[k.id()].forbid)
+                .filter(|&k| k != Powerup::Random && k != Powerup::Jackpot && !rules[k.id()].forbid)
                 .collect();
             if let Some(&k) = pool.choose(rng) {
                 apply_powerup(player, k, rules, rng);
+            }
+            return;
+        }
+        Powerup::Jackpot => {
+            let pool: Vec<Powerup> = Powerup::ALL
+                .into_iter()
+                .filter(|&k| {
+                    !k.is_curse()
+                        && !matches!(k, Powerup::Random | Powerup::Jackpot)
+                        && !rules[k.id()].forbid
+                })
+                .collect();
+            player.diseases.cure();
+            for _ in 0..JACKPOT_POWERUPS {
+                if let Some(&k) = pool.choose(rng) {
+                    apply_powerup(player, k, rules, rng);
+                }
             }
             return;
         }
@@ -233,7 +263,7 @@ pub fn apply_powerup(
             player.spooge = kind == Powerup::Spooge;
             player.trigger = kind == Powerup::Trigger;
         }
-        Powerup::Skull | Powerup::SuperBad | Powerup::Random => unreachable!(),
+        Powerup::Skull | Powerup::SuperBad | Powerup::Random | Powerup::Jackpot => unreachable!(),
     }
 }
 
@@ -295,7 +325,11 @@ pub fn pickup_items(
             let before = player.diseases.mask();
             apply_powerup(&mut player, item.kind, &scheme.powerups, &mut rng);
             let infected = player.diseases.is_sick() && player.diseases.mask() != before;
-            sfx.push(if infected { Sfx::Disease } else { Sfx::Pickup });
+            sfx.push(match item.kind {
+                Powerup::Jackpot => Sfx::Jackpot,
+                _ if infected => Sfx::Disease,
+                _ => Sfx::Pickup,
+            });
             commands.entity(entity).despawn();
         }
     }
@@ -350,6 +384,46 @@ mod tests {
         let count = |k| drops.iter().filter(|&&d| d == k).count() as f64;
         let ratio = count(Powerup::Flame) / count(Powerup::GoldenBoy);
         assert!((ratio - 5.0).abs() < 1.0, "weight ratio {ratio}");
+    }
+
+    #[test]
+    fn jackpot_is_rare_and_can_be_forbidden() {
+        let mut rules = rules();
+        let mut rng = StdRng::seed_from_u64(7);
+        let drops: Vec<_> = (0..200_000)
+            .filter_map(|_| roll_drop(&rules, &mut rng))
+            .collect();
+        let rate =
+            drops.iter().filter(|&&d| d == Powerup::Jackpot).count() as f64 / drops.len() as f64;
+        assert!((rate - JACKPOT_CHANCE).abs() < 0.003, "jackpot rate {rate}");
+        rules[Powerup::Jackpot.id()].forbid = true;
+        assert!(
+            (0..20_000)
+                .filter_map(|_| roll_drop(&rules, &mut rng))
+                .all(|d| d != Powerup::Jackpot)
+        );
+    }
+
+    #[test]
+    fn jackpot_grants_ten_good_powerups() {
+        // Only Extra Bomb, Flame and the curses allowed: every pick must be a +1 bomb or flame.
+        let mut rules = rules();
+        for (k, r) in Powerup::ALL.into_iter().zip(&mut rules) {
+            r.forbid = !matches!(
+                k,
+                Powerup::ExtraBomb | Powerup::Flame | Powerup::Skull | Powerup::SuperBad
+            );
+        }
+        let mut rng = StdRng::seed_from_u64(8);
+        for _ in 0..50 {
+            let mut p = Player::new(0);
+            p.diseases.infect(&[Disease::Sloth]);
+            // Start at zero so ten picks of one kind can't hit its cap of 10.
+            (p.max_bombs, p.flame_range) = (0, 0);
+            apply_powerup(&mut p, Powerup::Jackpot, &rules, &mut rng);
+            assert!(!p.diseases.is_sick(), "jackpot never curses and cures");
+            assert_eq!(p.max_bombs + p.flame_range, JACKPOT_POWERUPS as u32);
+        }
     }
 
     #[test]

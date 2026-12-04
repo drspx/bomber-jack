@@ -27,8 +27,9 @@ Welcome, AI Developer. Before writing any code, read the specification files in 
   - `player.rs`: `Player` stats and effective speed/range/fuse, per-entity `PlayerInput` (written by `Human` keyboard bindings in `Update` or by bots in `FixedUpdate`), movement.
   - `bomb.rs`: `Bomb` with `BombMotion` (`Stationary`/`Sliding`/`Airborne`/`Carried`), `player_actions` (Bomb/Action buttons), kick, fuses, detonation and item drops.
   - `items.rs`: `Powerup` (ids = `-P` ids = `items_sheet.png` indices), `roll_drop`, `apply_powerup`, `Diseases` (timer, contagion).
-  - `bots.rs`: BFS bots that flee blast zones, bomb crates/enemies when an escape exists, and collect items.
-  - `sprites.rs`: `SpriteAssets` atlas handles (incl. the 48x48 `items_sheet.png`) plus the animation systems. Diseased players flash green.
+  - `bots.rs`: BFS bots that flee blast zones (and animals), bomb crates/enemies when an escape exists, and collect items.
+  - `animal.rs`: `Animal` hazards (`Species` Dog/Lion/Gorilla) from `-D`/`-L`/`-G` scheme spawns: tile-to-tile chase/wander; dogs bite and gorillas punch (set `Player::stun`), lions kill (insert `Dead`); gorillas can walk on soft blocks (`lift` for the jump). Die in flames or under a Sudden Death wall. Synced to clients as `Snapshot::animals`.
+  - `sprites.rs`: `SpriteAssets` atlas handles (incl. the 48x48 `items_sheet.png`) plus the animation systems. The arena tileset follows the scheme's `-T` theme (`SpriteAssets::use_theme`; clients get it in `RoundStart`). Diseased players flash green; stunned ones wobble.
 - **UI:** `src/ui/` (`menu.rs`, `lobby.rs`, `hud.rs`) is Bevy UI rebuilt from resources on change; buttons emit a `UiAction` event handled in `ui/mod.rs`.
 - **Network:** The protocol types (`ClientInput`, `ServerMessage`, `Snapshot`) and `encode`/`decode` are in `src/shared.rs`. `src/network/mod.rs` parses the CLI into `Launch`/`NetMode` and starts local/host/client sessions at runtime (renet resources are inserted on Host/Join and removed on Leave).
   - `server.rs`: seat claiming, maps `ClientInput` onto `Remote` → `PlayerInput` before `SimSet`, and diffs state into events after it.
@@ -36,11 +37,11 @@ Welcome, AI Developer. Before writing any code, read the specification files in 
   - Net ids are the server's `Entity::to_bits()`.
 - **Simulation:** Runs in `FixedUpdate` at 60 Hz. Player transforms are interpolated in `Update` from `SimPos { prev, cur }`, and bomb transforms from `Bomb { prev, pos }`.
 - **Running:** Start the game with `cargo run` (main menu). The bare `target/debug` binary fails because of Bevy `dynamic_linking` (enabled by the default `dev` feature; release/CI builds use `--no-default-features`). Shortcuts that skip the menu: `cargo run -- --local`, `cargo run -- --server [port]`, `cargo run -- --client 127.0.0.1:5000`. Test/tuning flags: `--autopilot`, `--round-secs N`, `--wins N`.
-- **Audio:** Regenerate the placeholder SFX with `tools/audio/make_sfx.sh` (needs ffmpeg).
+- **Audio:** Regenerate the placeholder SFX with `tools/audio/make_sfx.sh [name...]` (needs ffmpeg; names limit it to those sounds).
 - **Controls:**
   - In play: P1 uses Arrows/Space/Enter, P2 uses WASD/LShift/Tab.
   - Menu: click the buttons. Click a field (or press Tab to switch fields) to type a port or address. Enter hosts or joins from the focused field, Esc unfocuses.
-  - Lobby: Enter toggles ready, Esc leaves. The host changes settings by clicking them.
+  - Lobby: Enter toggles ready, Esc leaves. Local only: Left Shift seats/unseats P2 (slot 1), otherwise a bot. The host changes settings by clicking them.
   - Match: `R` restarts the current round. It's a debug key that works on the local/host side only, and doesn't change the score.
 - **Visual verification without Accessibility permission:** Synthetic keys and clicks are blocked. Drive the game with CLI flags + `--autopilot` instead, e.g. `--server --autopilot --round-secs 60 --wins 2` plus `--client 127.0.0.1 --autopilot` clients. To capture a window:
   - Find its id with a Swift `CGWindowListCopyWindowInfo` snippet (owner `bomber-jack`, title starting with `Bomber Jack`).

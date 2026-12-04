@@ -25,10 +25,16 @@ pub const MAX_FLAME_CAP: u32 = 10;
 pub const BOMB_FUSE_SECS: f32 = 2.0;
 pub const FLAME_DURATION_SECS: f32 = 0.45;
 pub const CHAIN_REACTION_DELAY_SECS: f32 = 0.05;
+/// Flame range of an explosive block when it's blown up.
+pub const EXPLOSIVE_BLOCK_RANGE: u32 = 2;
 
 pub const MAX_PLAYERS: usize = 10;
 
 pub const ITEM_DROP_CHANCE: f64 = 0.35;
+/// Share of item drops that are the golden Jackpot (about one every 4 rounds on Classic).
+pub const JACKPOT_CHANCE: f64 = 0.01;
+/// Random good power-ups a Jackpot grants.
+pub const JACKPOT_POWERUPS: usize = 10;
 /// Fresh items survive the explosion that uncovered them.
 pub const ITEM_GRACE_SECS: f32 = FLAME_DURATION_SECS;
 pub const SKATE_STEP_TILES: f32 = 0.75;
@@ -44,12 +50,131 @@ pub const HYPER_SPEED_TILES: f32 = 11.0;
 pub const SLOTH_SPEED_TILES: f32 = 2.0;
 pub const SHORT_FUSE_SECS: f32 = 1.0;
 
+/// Dog hazard (maps with `-D` spawns).
+pub const DOG_SPEED_TILES: f32 = 3.0;
+/// Dogs chase players within this many tiles (Manhattan); otherwise they wander.
+pub const DOG_SCENT_TILES: i32 = 5;
+pub const DOG_BITE_REACH: f32 = 36.0;
+pub const DOG_BITE_COOLDOWN_SECS: f32 = 3.0;
+pub const DOG_BITE_POSE_SECS: f32 = 0.4;
+pub const BITE_STUN_SECS: f32 = 2.0;
+/// After a stun wears off the player can't be bitten again for this long.
+pub const STUN_GRACE_SECS: f32 = 1.0;
+
+/// Lion hazard (maps with `-L` spawns): kills instead of stunning.
+pub const LION_SPEED_TILES: f32 = 3.25;
+pub const LION_SCENT_TILES: i32 = 6;
+pub const LION_POUNCE_REACH: f32 = 36.0;
+/// The lion stands still eating for this long after a kill...
+pub const LION_EAT_SECS: f32 = 1.5;
+/// ...and can't pounce again until this much time has passed since the kill.
+pub const LION_COOLDOWN_SECS: f32 = 4.0;
+
+/// Gorilla hazard (maps with `-G` spawns): climbs onto soft blocks, punches to stun.
+pub const GORILLA_SPEED_TILES: f32 = 2.5;
+pub const GORILLA_SCENT_TILES: i32 = 5;
+/// Long arms: reaches a player hugging the block it stands on.
+pub const GORILLA_PUNCH_REACH: f32 = 56.0;
+pub const GORILLA_COOLDOWN_SECS: f32 = 3.0;
+pub const GORILLA_PUNCH_POSE_SECS: f32 = 0.5;
+/// Render height of a gorilla standing on a block (the block's front face), and the extra
+/// arc height when it jumps on or off one.
+pub const GORILLA_BLOCK_LIFT: f32 = 14.0;
+pub const GORILLA_JUMP_ARC: f32 = 22.0;
+
+/// Map animals (`-D` dogs, `-L` lions, `-G` gorillas).
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
+pub enum Species {
+    Dog,
+    Lion,
+    Gorilla,
+}
+
+impl Species {
+    pub fn speed_tiles(self) -> f32 {
+        match self {
+            Species::Dog => DOG_SPEED_TILES,
+            Species::Lion => LION_SPEED_TILES,
+            Species::Gorilla => GORILLA_SPEED_TILES,
+        }
+    }
+
+    /// Chase radius in tiles (Manhattan).
+    pub fn scent_tiles(self) -> i32 {
+        match self {
+            Species::Dog => DOG_SCENT_TILES,
+            Species::Lion => LION_SCENT_TILES,
+            Species::Gorilla => GORILLA_SCENT_TILES,
+        }
+    }
+
+    /// Max distance (px, centre to centre) at which it attacks a player.
+    pub fn reach(self) -> f32 {
+        match self {
+            Species::Dog => DOG_BITE_REACH,
+            Species::Lion => LION_POUNCE_REACH,
+            Species::Gorilla => GORILLA_PUNCH_REACH,
+        }
+    }
+
+    pub fn cooldown_secs(self) -> f32 {
+        match self {
+            Species::Dog => DOG_BITE_COOLDOWN_SECS,
+            Species::Lion => LION_COOLDOWN_SECS,
+            Species::Gorilla => GORILLA_COOLDOWN_SECS,
+        }
+    }
+
+    /// How long it stands still in its attack pose (bite / eat / punch).
+    pub fn attack_pose_secs(self) -> f32 {
+        match self {
+            Species::Dog => DOG_BITE_POSE_SECS,
+            Species::Lion => LION_EAT_SECS,
+            Species::Gorilla => GORILLA_PUNCH_POSE_SECS,
+        }
+    }
+
+    /// Lions kill; dogs and gorillas stun.
+    pub fn kills(self) -> bool {
+        self == Species::Lion
+    }
+
+    /// Gorillas walk on top of soft blocks.
+    pub fn climbs(self) -> bool {
+        self == Species::Gorilla
+    }
+
+    pub fn attack_sfx(self) -> Sfx {
+        match self {
+            Species::Dog => Sfx::Bite,
+            Species::Lion => Sfx::Roar,
+            Species::Gorilla => Sfx::Pound,
+        }
+    }
+
+    pub fn death_sfx(self) -> Sfx {
+        match self {
+            Species::Dog => Sfx::Yelp,
+            Species::Lion | Species::Gorilla => Sfx::Groan,
+        }
+    }
+}
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Default, Serialize, Deserialize)]
 pub enum Tile {
     #[default]
     Floor,
     HardBlock,
     SoftBlock,
+    /// Soft block that explodes when a flame destroys it.
+    ExplosiveBlock,
+}
+
+impl Tile {
+    /// Destructible by flames (plain or explosive soft block).
+    pub fn is_soft(self) -> bool {
+        matches!(self, Tile::SoftBlock | Tile::ExplosiveBlock)
+    }
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
@@ -126,7 +251,7 @@ pub fn world_to_cell(pos: Vec2) -> IVec2 {
 // other `ServerMessage` on `DefaultChannel::ReliableOrdered`.
 // ---------------------------------------------------------------------------------------------
 
-pub const PROTOCOL_ID: u64 = 0xA70B_0005;
+pub const PROTOCOL_ID: u64 = 0xA70B_0007;
 pub const DEFAULT_PORT: u16 = 5000;
 
 pub type NetCell = [i8; 2];
@@ -175,6 +300,21 @@ pub struct NetPlayer {
     pub alive: bool,
     /// `Diseases` bit mask (drives the green flash).
     pub diseases: u8,
+    /// Bitten or punched and can't move (drives the wobble).
+    pub stunned: bool,
+}
+
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
+pub struct NetAnimal {
+    pub id: u8,
+    pub species: Species,
+    pub pos: NetPos,
+    pub facing: Dir,
+    pub alive: bool,
+    /// In its bite / eat / punch pose.
+    pub attacking: bool,
+    /// Render height above the floor (gorilla on a block or mid-jump).
+    pub lift: f32,
 }
 
 #[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
@@ -209,6 +349,7 @@ pub struct Snapshot {
     pub time_left: f32,
     pub players: Vec<NetPlayer>,
     pub bombs: Vec<NetBomb>,
+    pub animals: Vec<NetAnimal>,
 }
 
 /// Client -> server lobby actions, on `DefaultChannel::ReliableOrdered`.
@@ -283,6 +424,16 @@ pub enum Sfx {
     Disease,
     WallDrop,
     HurryUp,
+    Bite,
+    Yelp,
+    /// Lion kill.
+    Roar,
+    /// Gorilla punch.
+    Pound,
+    /// Lion or gorilla killed.
+    Groan,
+    /// Golden Jackpot picked up.
+    Jackpot,
 }
 
 #[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
@@ -294,6 +445,8 @@ pub enum ServerMessage {
     /// Full state: on every round start and to late joiners. `tiles` is row-major 17x13.
     RoundStart {
         round: u32,
+        /// Arena tileset (`SchemeData::theme`).
+        theme: String,
         tiles: Vec<Tile>,
         items: Vec<NetItem>,
         bombs: Vec<BombSpawn>,
@@ -368,6 +521,7 @@ mod tests {
             ServerMessage::Welcome { slot: 9 },
             ServerMessage::RoundStart {
                 round: 2,
+                theme: "park".into(),
                 tiles: vec![Tile::HardBlock, Tile::SoftBlock, Tile::Floor],
                 items: vec![NetItem {
                     id: u64::MAX,
@@ -419,7 +573,14 @@ mod tests {
                 ..default()
             }),
             ServerMessage::WallDropped([15, 11]),
-            ServerMessage::Sfx(vec![Sfx::Kick, Sfx::HurryUp, Sfx::WallDrop]),
+            ServerMessage::Sfx(vec![
+                Sfx::Kick,
+                Sfx::HurryUp,
+                Sfx::WallDrop,
+                Sfx::Bite,
+                Sfx::Roar,
+                Sfx::Jackpot,
+            ]),
             ServerMessage::Snapshot(Snapshot {
                 round: 1,
                 tick: 99,
@@ -430,6 +591,16 @@ mod tests {
                     facing: Dir::Up,
                     alive: false,
                     diseases: 0b101,
+                    stunned: true,
+                }],
+                animals: vec![NetAnimal {
+                    id: 1,
+                    species: Species::Gorilla,
+                    pos: [64.0, -32.0],
+                    facing: Dir::Left,
+                    alive: true,
+                    attacking: true,
+                    lift: 14.0,
                 }],
                 bombs: vec![NetBomb {
                     id: 42,

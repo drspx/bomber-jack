@@ -13,6 +13,7 @@ use bevy_renet::netcode::{
 use bevy_renet::renet::{ConnectionConfig, DefaultChannel, ServerEvent};
 use bevy_renet::{RenetServer, RenetServerEvent, RenetServerPlugin};
 
+use crate::gameplay::animal::Animal;
 use crate::gameplay::audio::SfxQueue;
 use crate::gameplay::bomb::{Bomb, BombMotion, Flame};
 use crate::gameplay::bots::Bot;
@@ -210,6 +211,7 @@ fn welcome_joiners(
     score: Res<Scoreboard>,
     round: Res<Round>,
     arena: Res<Arena>,
+    scheme: Res<SchemeData>,
     players: Query<&Player>,
     bombs: Query<(Entity, &Bomb)>,
     items: Query<(Entity, &Item)>,
@@ -220,7 +222,14 @@ fn welcome_joiners(
             ServerMessage::Lobby(info.clone()),
         ];
         if *state.get() == AppState::Match {
-            msgs.push(round_start(round.0, &arena, &players, &bombs, &items));
+            msgs.push(round_start(
+                round.0,
+                &scheme.theme,
+                &arena,
+                &players,
+                &bombs,
+                &items,
+            ));
             msgs.push(ServerMessage::Score(score.clone()));
         }
         for msg in msgs {
@@ -327,6 +336,7 @@ fn net_item(e: Entity, i: &Item) -> NetItem {
 /// Full world state: sent on every round start and to late joiners.
 fn round_start(
     round: u32,
+    theme: &str,
     arena: &Arena,
     players: &Query<&Player>,
     bombs: &Query<(Entity, &Bomb)>,
@@ -334,6 +344,7 @@ fn round_start(
 ) -> ServerMessage {
     ServerMessage::RoundStart {
         round,
+        theme: theme.to_string(),
         tiles: arena.tiles.iter().flatten().copied().collect(),
         items: items.iter().map(|(e, i)| net_item(e, i)).collect(),
         bombs: bombs
@@ -352,7 +363,7 @@ pub fn tile_events(before: &Arena, after: &Arena) -> Vec<ServerMessage> {
             let (old, new) = (before.get(cell), after.get(cell));
             if new == Tile::HardBlock && old != Tile::HardBlock {
                 events.push(ServerMessage::WallDropped(to_net_cell(cell)));
-            } else if old == Tile::SoftBlock && new != Tile::SoftBlock {
+            } else if old.is_soft() && !new.is_soft() {
                 events.push(ServerMessage::BlockDestroyed(to_net_cell(cell)));
             }
         }
@@ -365,6 +376,7 @@ fn broadcast(
     mut rep: ResMut<Replication>,
     round: Res<Round>,
     arena: Res<Arena>,
+    scheme: Res<SchemeData>,
     score: Res<Scoreboard>,
     round_state: Res<RoundState>,
     mut sfx: ResMut<SfxQueue>,
@@ -374,11 +386,19 @@ fn broadcast(
     bombs: Query<(Entity, &Bomb)>,
     items: Query<(Entity, &Item)>,
     new_flames: Query<&Flame, Added<Flame>>,
+    animals: Query<&Animal>,
 ) {
     let mut events = Vec::new();
 
     if round.is_changed() {
-        events.push(round_start(round.0, &arena, &player_ids, &bombs, &items));
+        events.push(round_start(
+            round.0,
+            &scheme.theme,
+            &arena,
+            &player_ids,
+            &bombs,
+            &items,
+        ));
     } else {
         for (e, b) in &bombs {
             if !rep.bombs.contains(&e.to_bits()) {
@@ -447,6 +467,7 @@ fn broadcast(
                 facing: p.facing,
                 alive: !dead,
                 diseases: p.diseases.mask(),
+                stunned: p.stunned(),
             })
             .collect(),
         bombs: bombs
@@ -457,6 +478,18 @@ fn broadcast(
                 fuse: b.fuse,
                 age: b.age,
                 motion: to_net_motion(b.motion),
+            })
+            .collect(),
+        animals: animals
+            .iter()
+            .map(|a| NetAnimal {
+                id: a.id,
+                species: a.species,
+                pos: net_pos(a.pos),
+                facing: a.facing,
+                alive: a.alive,
+                attacking: a.attack > 0.0,
+                lift: a.lift,
             })
             .collect(),
     });
