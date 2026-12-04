@@ -79,3 +79,4 @@ Licensed under either of
 at your option.
 
 Bomber Jack is an independent fan project. It is not affiliated with or endorsed by the owners of *Atomic Bomberman* or *Bomberman*, and it ships no original game assets.
+
