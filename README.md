@@ -6,7 +6,7 @@ Drop bombs, chain explosions, grab power-ups (kick, punch, throw, remote bombsâ€
 
 ## Features
 
-- Classic 15Ã—11 arena loaded from plain-text `.SCH` scheme files
+- Arenas of any size, defined in simple [RON map files](MAPS.md)
 - Local play (2 players on one keyboard) plus bots
 - Online client/server multiplayer for up to 10 players over UDP
 - Lobby with ready-up, bot seat filling and host-configurable settings
@@ -45,7 +45,7 @@ The menu and lobby are fully keyboard-driven: Up/Down move the highlighted item,
 
 ## Maps
 
-Pick a map in the lobby. All `.sch` files in `assets/maps/` are listed:
+Pick a map in the lobby. All `.ron` files in `assets/maps/` are listed:
 
 - **Classic Arena**: the original pillar grid.
 - **Dog Park**: open lawn with two dogs that chase and bite (2 s stun). Block them with bombs or blow them up.
@@ -55,7 +55,7 @@ Pick a map in the lobby. All `.sch` files in `assets/maps/` are listed:
 - **Powder Keg**: gunpowder warehouse packed with kegs; about a third are red TNT kegs. They blow up with range 2 when hit and can chain.
 - **Speedway**: race track with long open straights; everyone starts with 3 Skates.
 
-See [`SCH_PARSER_SPEC.md`](SCH_PARSER_SPEC.md) for the format, including the `-T` tileset, `-D` dog, `-L` lion, `-G` gorilla and `-E` explosive-block commands.
+To make your own, copy one and see [`MAPS.md`](MAPS.md) for the format.
 
 ## Development
 
@@ -67,7 +67,7 @@ cargo fmt --check
 
 CI (`.github/workflows/build.yml`) runs these checks and builds all three platforms. Pushing a `v*` tag publishes a GitHub release with the archives.
 
-See [`INIT.md`](INIT.md) for the code map, then [`ARCHITECTURE.md`](ARCHITECTURE.md), [`GAME_RULES.md`](GAME_RULES.md) and [`SCH_PARSER_SPEC.md`](SCH_PARSER_SPEC.md) for the design specs.
+See [`INIT.md`](INIT.md) for the code map, then [`ARCHITECTURE.md`](ARCHITECTURE.md), [`GAME_RULES.md`](GAME_RULES.md) and [`MAPS.md`](MAPS.md) for the design specs.
 
 ## License
 

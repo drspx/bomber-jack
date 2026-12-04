@@ -20,9 +20,9 @@ use crate::gameplay::bots::Bot;
 use crate::gameplay::grid::Arena;
 use crate::gameplay::items::Item;
 use crate::gameplay::lobby::{LobbyState, MySlot};
+use crate::gameplay::map::MapData;
 use crate::gameplay::player::{Dead, KEY_BINDINGS, Player, PlayerInput, Remote, SimPos};
 use crate::gameplay::round::{RoundState, Scoreboard};
-use crate::gameplay::scheme::SchemeData;
 use crate::gameplay::sprites::SpriteAssets;
 use crate::gameplay::{AppState, Role, Round, Seat, Seats, SimSet, spawn_seat};
 use crate::shared::*;
@@ -127,7 +127,7 @@ fn on_server_event(
     mut replication: ResMut<Replication>,
     mut lobby: ResMut<LobbyState>,
     state: Res<State<AppState>>,
-    scheme: Res<SchemeData>,
+    map: Res<MapData>,
     sprites: Res<SpriteAssets>,
     players: Query<(Entity, &Player)>,
 ) {
@@ -149,13 +149,7 @@ fn on_server_event(
                         .remove::<Bot>()
                         .insert((Remote::new(client_id), PlayerInput::default()));
                 }
-                None => spawn_seat(
-                    &mut commands,
-                    &sprites,
-                    &scheme,
-                    slot,
-                    Seat::Remote(client_id),
-                ),
+                None => spawn_seat(&mut commands, &sprites, &map, slot, Seat::Remote(client_id)),
             }
             replication.joining.push((client_id, slot as u8));
         }
@@ -211,7 +205,7 @@ fn welcome_joiners(
     score: Res<Scoreboard>,
     round: Res<Round>,
     arena: Res<Arena>,
-    scheme: Res<SchemeData>,
+    map: Res<MapData>,
     players: Query<&Player>,
     bombs: Query<(Entity, &Bomb)>,
     items: Query<(Entity, &Item)>,
@@ -223,12 +217,7 @@ fn welcome_joiners(
         ];
         if *state.get() == AppState::Match {
             msgs.push(round_start(
-                round.0,
-                &scheme.theme,
-                &arena,
-                &players,
-                &bombs,
-                &items,
+                round.0, &map.theme, &arena, &players, &bombs, &items,
             ));
             msgs.push(ServerMessage::Score(score.clone()));
         }
@@ -267,26 +256,15 @@ fn receive_inputs(
 }
 
 /// What clients have been told about, so each tick only the differences are sent.
-#[derive(Resource)]
+#[derive(Resource, Default)]
 pub struct Replication {
     tick: u32,
-    tiles: [[Tile; GRID_WIDTH as usize]; GRID_HEIGHT as usize],
+    /// The arena as of the last broadcast.
+    arena: Arena,
     bombs: HashSet<u64>,
     items: HashSet<u64>,
     /// Clients that connected since the last frame and still need `Welcome` + full state.
     joining: Vec<(u64, u8)>,
-}
-
-impl Default for Replication {
-    fn default() -> Self {
-        Self {
-            tick: 0,
-            tiles: Arena::default().tiles,
-            bombs: HashSet::new(),
-            items: HashSet::new(),
-            joining: Vec::new(),
-        }
-    }
 }
 
 pub fn to_net_motion(motion: BombMotion) -> NetMotion {
@@ -345,7 +323,8 @@ fn round_start(
     ServerMessage::RoundStart {
         round,
         theme: theme.to_string(),
-        tiles: arena.tiles.iter().flatten().copied().collect(),
+        size: to_net_cell(arena.size),
+        tiles: arena.tiles().to_vec(),
         items: items.iter().map(|(e, i)| net_item(e, i)).collect(),
         bombs: bombs
             .iter()
@@ -357,15 +336,12 @@ fn round_start(
 /// Tile changes as events: a soft block burnt away, or a Sudden Death pillar dropped.
 pub fn tile_events(before: &Arena, after: &Arena) -> Vec<ServerMessage> {
     let mut events = Vec::new();
-    for y in 0..GRID_HEIGHT {
-        for x in 0..GRID_WIDTH {
-            let cell = IVec2::new(x, y);
-            let (old, new) = (before.get(cell), after.get(cell));
-            if new == Tile::HardBlock && old != Tile::HardBlock {
-                events.push(ServerMessage::WallDropped(to_net_cell(cell)));
-            } else if old.is_soft() && !new.is_soft() {
-                events.push(ServerMessage::BlockDestroyed(to_net_cell(cell)));
-            }
+    for cell in after.cells() {
+        let (old, new) = (before.get(cell), after.get(cell));
+        if new == Tile::HardBlock && old != Tile::HardBlock {
+            events.push(ServerMessage::WallDropped(to_net_cell(cell)));
+        } else if old.is_soft() && !new.is_soft() {
+            events.push(ServerMessage::BlockDestroyed(to_net_cell(cell)));
         }
     }
     events
@@ -376,7 +352,7 @@ fn broadcast(
     mut rep: ResMut<Replication>,
     round: Res<Round>,
     arena: Res<Arena>,
-    scheme: Res<SchemeData>,
+    map: Res<MapData>,
     score: Res<Scoreboard>,
     round_state: Res<RoundState>,
     mut sfx: ResMut<SfxQueue>,
@@ -393,7 +369,7 @@ fn broadcast(
     if round.is_changed() {
         events.push(round_start(
             round.0,
-            &scheme.theme,
+            &map.theme,
             &arena,
             &player_ids,
             &bombs,
@@ -418,11 +394,7 @@ fn broadcast(
                 .difference(&live)
                 .map(|&id| ServerMessage::BombRemoved(id)),
         );
-        let before = Arena {
-            tiles: rep.tiles,
-            ..default()
-        };
-        events.extend(tile_events(&before, &arena));
+        events.extend(tile_events(&rep.arena, &arena));
         let live: HashSet<u64> = items.iter().map(|(e, _)| e.to_bits()).collect();
         for (e, i) in &items {
             if !rep.items.contains(&e.to_bits()) {
@@ -446,7 +418,9 @@ fn broadcast(
     if !sfx.send.is_empty() {
         events.push(ServerMessage::Sfx(std::mem::take(&mut sfx.send)));
     }
-    rep.tiles = arena.tiles;
+    if arena.is_changed() {
+        rep.arena = arena.clone();
+    }
     rep.bombs = bombs.iter().map(|(e, _)| e.to_bits()).collect();
     rep.items = items.iter().map(|(e, _)| e.to_bits()).collect();
 
@@ -521,7 +495,7 @@ mod tests {
 
     #[test]
     fn tile_events_distinguish_wall_drops_from_destroyed_blocks() {
-        let mut before = Arena::default();
+        let mut before = Arena::filled(IVec2::new(17, 13), Tile::Floor);
         before.set(IVec2::new(1, 1), Tile::SoftBlock);
         before.set(IVec2::new(3, 1), Tile::SoftBlock);
         before.set(IVec2::new(5, 1), Tile::HardBlock);

@@ -331,21 +331,19 @@ fn apply_event(
         ServerMessage::RoundStart {
             round,
             theme,
+            size,
             tiles,
             items,
             bombs,
         } => {
-            if tiles.len() != (GRID_WIDTH * GRID_HEIGHT) as usize {
-                error!("RoundStart with {} tiles", tiles.len());
+            let Some(new_arena) = Arena::new(from_net_cell(size), tiles) else {
+                error!("RoundStart tiles don't fit a {size:?} arena");
                 return;
-            }
+            };
             for e in &round_entities {
                 commands.entity(e).despawn();
             }
-            for (i, tile) in tiles.into_iter().enumerate() {
-                let i = i as i32;
-                arena.set(IVec2::new(i % GRID_WIDTH, i / GRID_WIDTH), tile);
-            }
+            *arena = new_arena;
             sprites.use_theme(&theme);
             spawn_arena(&mut commands, &mut arena, &sprites);
             for item in &items {
@@ -593,7 +591,12 @@ mod tests {
 
     #[test]
     fn bomb_motion_survives_the_wire() {
-        let airborne = crate::gameplay::bomb::launch(IVec2::new(3, 4), Dir::Left, THROW_TILES);
+        let airborne = crate::gameplay::bomb::launch(
+            IVec2::new(3, 4),
+            Dir::Left,
+            THROW_TILES,
+            IVec2::new(17, 13),
+        );
         for m in [BombMotion::Stationary, airborne] {
             assert_eq!(from_net_motion(to_net_motion(m)), m);
         }

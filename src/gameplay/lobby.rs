@@ -103,7 +103,7 @@ pub fn roster(seats: &[Seat], lobby: &LobbyState) -> Vec<RosterEntry> {
         .collect()
 }
 
-/// Every `.sch` file in `assets/maps/`, sorted.
+/// Every `.ron` map file in `assets/maps/`, sorted.
 pub fn list_maps() -> Vec<String> {
     let dir = bevy::asset::io::file::FileAssetReader::get_base_path()
         .join("assets")
@@ -113,7 +113,7 @@ pub fn list_maps() -> Vec<String> {
         .flatten()
         .flatten()
         .filter_map(|e| e.file_name().into_string().ok())
-        .filter(|n| n.to_ascii_lowercase().ends_with(".sch"))
+        .filter(|n| n.to_ascii_lowercase().ends_with(".ron"))
         .collect();
     maps.sort();
     if maps.is_empty() {
@@ -284,6 +284,6 @@ mod tests {
             1,
             "unknown values restart the cycle"
         );
-        assert!(list_maps().contains(&"classic.sch".to_string()));
+        assert!(list_maps().contains(&"classic.ron".to_string()));
     }
 }

@@ -8,8 +8,8 @@ use bevy::prelude::*;
 use super::bomb::{Bomb, BombMotion, Flame};
 use super::grid::FlamePart;
 use super::items::Powerup;
+use super::map::POWERUP_KINDS;
 use super::player::{Dead, Player, SimPos};
-use super::scheme::POWERUP_KINDS;
 use crate::shared::*;
 
 const FRAME: u32 = 64;
@@ -21,7 +21,7 @@ pub const ARENA_SOFT: usize = 2;
 pub const ARENA_EXPLOSIVE: usize = 3;
 const ARENA_TILES: u32 = 4;
 
-/// Arena tilesets (`assets/sprites/arena_<theme>.png`) selectable with the scheme `-T` command.
+/// Arena tilesets (`assets/sprites/arena_<theme>.png`) selected by a map's `theme`.
 pub const THEMES: [&str; 7] = ["classic", "park", "ice", "lava", "keg", "track", "jungle"];
 
 /// Animal sheets (`dog_sheet.png`, `lion_sheet.png`, `gorilla_sheet.png`) share one layout.

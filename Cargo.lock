@@ -2120,8 +2120,8 @@ dependencies = [
  "rand",
  "renet",
  "renet_netcode",
+ "ron",
  "serde",
- "serde_json",
 ]
 
 [[package]]

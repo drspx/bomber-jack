@@ -3,8 +3,8 @@
 Welcome, AI Developer. Before writing any code, read the specification files in this repository in the following order:
 
 1. **`ARCHITECTURE.md`** — Project vision, Bevy `0.20.1` + `bevy_renet` `6.0.0` + `postcard` `1.1` tech stack, directory structure, and 60Hz `FixedUpdate` determinism rules.
-2. **`GAME_RULES.md`** — Exact *Atomic Bomberman* (1997) mechanics: `15x11` playable grid (`17x13` with outer border), corner-clipping physics, `2.0s` fuses, `0.05s` chain reactions, all 11 power-ups, and Skull / Super Bad Disease curses.
-3. **`SCH_PARSER_SPEC.md`** — Plain-text `.SCH` scheme file syntax (`-V`, `-N`, `-B`, `-R`, `-S`, `-P`) and spawn-protection rules.
+2. **`GAME_RULES.md`** — Exact *Atomic Bomberman* (1997) mechanics: `15x11` classic grid (`17x13` with outer border; maps can set any size), corner-clipping physics, `2.0s` fuses, `0.05s` chain reactions, all 11 power-ups, and Skull / Super Bad Disease curses.
+3. **`MAPS.md`** — RON map file format: layout legend, spawns, animals, power-up overrides.
 4. **`assets/sprites/MANIFEST.md`** — Exact pixel dimensions, frame counts, and atlas indices for the sprite sheets, plus the local generation pipeline (`mflux` FLUX.2 + `rembg` + ImageMagick).
 5. **`PROMPTS.md`** — Sequential phase-by-phase execution instructions (`Phase 1` through `Phase 5`).
 
@@ -18,18 +18,18 @@ Welcome, AI Developer. Before writing any code, read the specification files in 
 
 - **Phase 1:** Done. **Phase 2:** Done with placeholder art; the FLUX.2 art pass is deferred (see `PROMPTS.md`). **Phase 3:** Done (see `PROMPTS.md` for interpretations and open items). **Phase 4:** Done (see `PROMPTS.md` for its open items, to be fixed later). **Phase 5:** Done (lobby, Sudden Death, round loop, audio; see `PROMPTS.md` for interpretations and open items). All listed phases are complete; the remaining work is the open items.
 - **Code map:** `src/shared.rs` holds constants, `Tile`/`Dir` and `cell_to_world`/`world_to_cell`. `src/gameplay/` contains:
-  - `mod.rs`: plugin wiring, `AppState { Menu, Lobby, Match }`, `Role { Local, Host, Client }` (the `authoritative()` run condition gates the sim), `load_scheme`, `start_round` (applies `-P` born-with), `Seats` (`Human`/`Bot`/`Remote` per player slot), `Round`, `SimSet`.
+  - `mod.rs`: plugin wiring, `AppState { Menu, Lobby, Match }`, `Role { Local, Host, Client }` (the `authoritative()` run condition gates the sim), `load_map`, `start_round` (applies power-up `start` counts), `Seats` (`Human`/`Bot`/`Remote` per player slot), `Round`, `SimSet`.
   - `round.rs`: round clock, Sudden Death spiral, 0.15 s draw window, `Scoreboard` (best-of-N), round/match transitions.
   - `lobby.rs`: `LobbyState` (ready set, countdown), bot seat filling, `LobbyInfo` publishing, map listing.
   - `audio.rs`: `SfxQueue`/`Sfx` → sound playback (WAVs from `tools/audio/make_sfx.sh`), inferred sounds, camera shake.
-  - `scheme.rs`: `SchemeData`. `powerups[0..13]` already holds the `-P` weights and born-with/forbid flags.
-  - `grid.rs`: `Arena::from_scheme`, explosions as `FlameCell`/`FlamePart`.
+  - `map.rs`: `MapData` parsed from RON. `powerups[0..13]` holds each power-up's start count, weight and forbidden flag.
+  - `grid.rs`: `Arena::from_map` (size comes from the map), explosions as `FlameCell`/`FlamePart`.
   - `player.rs`: `Player` stats and effective speed/range/fuse, per-entity `PlayerInput` (written by `Human` keyboard bindings in `Update` or by bots in `FixedUpdate`), movement.
   - `bomb.rs`: `Bomb` with `BombMotion` (`Stationary`/`Sliding`/`Airborne`/`Carried`), `player_actions` (Bomb/Action buttons), kick, fuses, detonation and item drops.
-  - `items.rs`: `Powerup` (ids = `-P` ids = `items_sheet.png` indices), `roll_drop`, `apply_powerup`, `Diseases` (timer, contagion).
+  - `items.rs`: `Powerup` (ids = `items_sheet.png` indices; maps use the variant names), `roll_drop`, `apply_powerup`, `Diseases` (timer, contagion).
   - `bots.rs`: BFS bots that flee blast zones (and animals), bomb crates/enemies when an escape exists, and collect items.
-  - `animal.rs`: `Animal` hazards (`Species` Dog/Lion/Gorilla) from `-D`/`-L`/`-G` scheme spawns: tile-to-tile chase/wander; dogs bite and gorillas punch (set `Player::stun`), lions kill (insert `Dead`); gorillas can walk on soft blocks (`lift` for the jump). Die in flames or under a Sudden Death wall. Synced to clients as `Snapshot::animals`.
-  - `sprites.rs`: `SpriteAssets` atlas handles (incl. the 48x48 `items_sheet.png`) plus the animation systems. The arena tileset follows the scheme's `-T` theme (`SpriteAssets::use_theme`; clients get it in `RoundStart`). Diseased players flash green; stunned ones wobble.
+  - `animal.rs`: `Animal` hazards (`Species` Dog/Lion/Gorilla) from `d`/`l`/`g` map layout cells: tile-to-tile chase/wander; dogs bite and gorillas punch (set `Player::stun`), lions kill (insert `Dead`); gorillas can walk on soft blocks (`lift` for the jump). Die in flames or under a Sudden Death wall. Synced to clients as `Snapshot::animals`.
+  - `sprites.rs`: `SpriteAssets` atlas handles (incl. the 48x48 `items_sheet.png`) plus the animation systems. The arena tileset follows the map's `theme` (`SpriteAssets::use_theme`; clients get it in `RoundStart`). Diseased players flash green; stunned ones wobble.
 - **UI:** `src/ui/` (`menu.rs`, `lobby.rs`, `hud.rs`) is Bevy UI rebuilt from resources on change; buttons emit a `UiAction` event handled in `ui/mod.rs`.
 - **Network:** The protocol types (`ClientInput`, `ServerMessage`, `Snapshot`) and `encode`/`decode` are in `src/shared.rs`. `src/network/mod.rs` parses the CLI into `Launch`/`NetMode` and starts local/host/client sessions at runtime (renet resources are inserted on Host/Join and removed on Leave).
   - `server.rs`: seat claiming, maps `ClientInput` onto `Remote` → `PlayerInput` before `SimSet`, and diffs state into events after it.

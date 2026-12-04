@@ -1,0 +1,23 @@
+// Lava Forge: tight furnace corridors and hot tempers
+// Everyone starts with an extra Flame.
+(
+    name: "Lava Forge",
+    theme: "lava",
+    soft_block_chance: 0.5,
+    powerups: {
+        Flame: (start: 1),
+    },
+    layout: [
+        "0......4......2",
+        ".#..#.....#..#.",
+        "...###.8.###...",
+        ".#..#.....#..#.",
+        "......#.#......",
+        "6.#....#....#.7",
+        "......#.#......",
+        ".#..#.....#..#.",
+        "...###.9.###...",
+        ".#..#.....#..#.",
+        "3......5......1",
+    ],
+)

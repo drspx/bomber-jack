@@ -1,0 +1,20 @@
+// Powder Keg: a third of the crates are packed with powder and blow up when hit
+(
+    name: "Powder Keg",
+    theme: "keg",
+    soft_block_chance: 0.8,
+    explosive_chance: 0.35,
+    layout: [
+        "0.....4.......2",
+        ".#.#.#.#.#.#.#.",
+        "...............",
+        ".#.#.#:::#.#.#.",
+        "6...8.:::......",
+        ".#.#.#:::#.#.#.",
+        "......:::.9...7",
+        ".#.#.#:::#.#.#.",
+        "...............",
+        ".#.#.#.#.#.#.#.",
+        "3.......5.....1",
+    ],
+)

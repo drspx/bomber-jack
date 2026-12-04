@@ -9,7 +9,7 @@ The bomber is an original character (a demolition worker with hard hat, headlamp
 - **Index 0 (`0,0`):** Dark metallic riveted floor plate
 - **Index 1 (`64,0`):** Beveled steel indestructible pillar (`HardBlock`) with subtle hazard stripes
 - **Index 2 (`128,0`):** Cracked wooden crate / soft brick block (`SoftBlock`)
-- **Index 3 (`192,0`):** Explosive soft block (`ExplosiveBlock`, maps with `-E`). The placeholders default to the soft block reddened, with a yellow hazard sign and a bomb on it
+- **Index 3 (`192,0`):** Explosive soft block (`ExplosiveBlock`, maps with `explosive_chance`). The placeholders default to the soft block reddened, with a yellow hazard sign and a bomb on it
 
 ## 2. `assets/sprites/bomber_base.png` (384 x 384 px — 6 columns x 6 rows of 64x64 frames)
 *Render character in neutral white/light-grey suit so Bevy can color-tint `Sprite.color` for all 10 players.*
@@ -27,11 +27,11 @@ The bomber is an original character (a demolition worker with hard hat, headlamp
 - **Row 3 (`12..15`):** Explosion End-Cap pointing Right (4 frames; rotate 90°/180°/270° in Bevy for Down/Left/Up)
 
 ## 4. `assets/sprites/items_sheet.png` (672 x 48 px — 14 columns x 1 row of 48x48 icons)
-*Indices 0..13 match `powerup_id` in `SCH_PARSER_SPEC.md`:*
+*Indices 0..13 match the `Powerup` order in `src/gameplay/items.rs` (names in `MAPS.md`):*
 - `0`: Extra Bomb | `1`: Extended Flame | `2`: Skull (Disease) | `3`: Kick (Boot) | `4`: Skate | `5`: Punch (Boxing Glove) | `6`: Blue Hand (Grab) | `7`: Spooge (Line Bomb) | `8`: Golden Boy (Gold Flame) | `9`: Trigger (Remote) | `10`: Jelly (Blue Blob) | `11`: Super Bad Disease (Purple/Green Skull) | `12`: Random (`?`) | `13`: Jackpot (gold star, `x10`)
 
 ## 5. Themed arenas: `arena_park.png`, `arena_ice.png`, `arena_lava.png`, `arena_keg.png`, `arena_track.png`, `arena_jungle.png`
-Same layout as `arena_classic.png` (floor, `HardBlock`, `SoftBlock`, `ExplosiveBlock`), selected per map with the scheme `-T` command:
+Same layout as `arena_classic.png` (floor, `HardBlock`, `SoftBlock`, `ExplosiveBlock`), selected per map with its `theme` field:
 - **park:** mown grass / hedge block / hay bale
 - **ice:** cracked ice / ice block / snow drift
 - **lava:** cracked basalt with glowing seams / obsidian block / smouldering rock

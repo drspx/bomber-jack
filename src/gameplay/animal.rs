@@ -14,8 +14,8 @@ use super::audio::SfxQueue;
 use super::bomb::{Bomb, Flame};
 use super::bots::first_step;
 use super::grid::Arena;
+use super::map::MapData;
 use super::player::{Dead, Player, SimPos, flame_reach};
-use super::scheme::SchemeData;
 use super::sprites::SpriteAssets;
 use crate::shared::*;
 
@@ -83,8 +83,8 @@ pub fn spawn_animal(commands: &mut Commands, sprites: &SpriteAssets, animal: Ani
     ));
 }
 
-pub fn spawn_animals(commands: &mut Commands, sprites: &SpriteAssets, scheme: &SchemeData) {
-    for (id, (species, cell)) in scheme.world_animals().into_iter().enumerate() {
+pub fn spawn_animals(commands: &mut Commands, sprites: &SpriteAssets, map: &MapData) {
+    for (id, (species, cell)) in map.animals.iter().copied().enumerate() {
         spawn_animal(commands, sprites, Animal::new(id as u8, species, cell));
     }
 }
@@ -417,19 +417,16 @@ mod tests {
                 Update,
                 (move_animals, animal_attacks, kill_animals_in_flames).chain(),
             );
-        let mut arena = Arena::default();
-        for y in 0..GRID_HEIGHT {
-            for x in 0..GRID_WIDTH {
-                let c = IVec2::new(x, y);
-                let tile = if !corridor(c) {
-                    Tile::HardBlock
-                } else if soft.contains(&c) {
-                    Tile::SoftBlock
-                } else {
-                    Tile::Floor
-                };
-                arena.set(c, tile);
-            }
+        let mut arena = Arena::filled(IVec2::new(17, 13), Tile::Floor);
+        for c in arena.cells().collect::<Vec<_>>() {
+            let tile = if !corridor(c) {
+                Tile::HardBlock
+            } else if soft.contains(&c) {
+                Tile::SoftBlock
+            } else {
+                Tile::Floor
+            };
+            arena.set(c, tile);
         }
         app.insert_resource(arena);
         for &cell in bombs {

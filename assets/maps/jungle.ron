@@ -1,0 +1,21 @@
+// Jungle Ruins: a lion prowls the clearing while two gorillas clamber over the crates
+// The lion eats anyone it catches. Gorillas climb crates and punch (2 s stun) - a stunned
+// bomber is an easy meal. All of them die in flames; bombs block their path.
+(
+    name: "Jungle Ruins",
+    theme: "jungle",
+    soft_block_chance: 0.65,
+    layout: [
+        "0.....4...8...2",
+        ".##.##.#.##.##.",
+        "...::.....::...",
+        ".#.#:.....:#.#.",
+        ".#..._____...#.",
+        "6.::#g_l_g#::.7",
+        ".#..._____...#.",
+        ".#.#:.....:#.#.",
+        "...::.....::...",
+        ".##.##.#.##.##.",
+        "3...9...5.....1",
+    ],
+)

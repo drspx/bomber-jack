@@ -7,13 +7,13 @@ use rand::{Rng, RngExt};
 use super::RoundEntity;
 use super::audio::SfxQueue;
 use super::bomb::Flame;
+use super::map::{MapData, POWERUP_KINDS, PowerupRule};
 use super::player::{Dead, Player, SimPos};
-use super::scheme::{POWERUP_KINDS, PowerupRule, SchemeData};
 use super::sprites::SpriteAssets;
 use crate::shared::*;
 
-/// Power-up kinds; discriminants are the `.SCH` `-P` ids and `items_sheet.png` indices.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+/// Power-up kinds; discriminants are the `items_sheet.png` indices. Maps refer to them by name.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, serde::Deserialize)]
 pub enum Powerup {
     ExtraBomb,
     Flame,
@@ -179,16 +179,16 @@ pub fn random_curses(n: usize, rng: &mut impl Rng) -> Vec<Disease> {
 }
 
 /// `ITEM_DROP_CHANCE` roll, then a `JACKPOT_CHANCE` roll for the golden Jackpot (unless
-/// forbidden), else a weighted pick among the scheme's non-forbidden power-ups.
+/// forbidden), else a weighted pick among the map's non-forbidden power-ups.
 pub fn roll_drop(rules: &[PowerupRule; POWERUP_KINDS], rng: &mut impl Rng) -> Option<Powerup> {
     if !rng.random_bool(ITEM_DROP_CHANCE) {
         return None;
     }
-    if !rules[Powerup::Jackpot.id()].forbid && rng.random_bool(JACKPOT_CHANCE) {
+    if !rules[Powerup::Jackpot.id()].forbidden && rng.random_bool(JACKPOT_CHANCE) {
         return Some(Powerup::Jackpot);
     }
     // The Jackpot only drops through its own roll above, never by weight.
-    let weight = |r: &PowerupRule| if r.forbid { 0 } else { r.weight };
+    let weight = |r: &PowerupRule| if r.forbidden { 0 } else { r.weight };
     let rules = &rules[..Powerup::Jackpot.id()];
     let total: u32 = rules.iter().map(weight).sum();
     if total == 0 {
@@ -217,7 +217,9 @@ pub fn apply_powerup(
         Powerup::Random => {
             let pool: Vec<Powerup> = Powerup::ALL
                 .into_iter()
-                .filter(|&k| k != Powerup::Random && k != Powerup::Jackpot && !rules[k.id()].forbid)
+                .filter(|&k| {
+                    k != Powerup::Random && k != Powerup::Jackpot && !rules[k.id()].forbidden
+                })
                 .collect();
             if let Some(&k) = pool.choose(rng) {
                 apply_powerup(player, k, rules, rng);
@@ -230,7 +232,7 @@ pub fn apply_powerup(
                 .filter(|&k| {
                     !k.is_curse()
                         && !matches!(k, Powerup::Random | Powerup::Jackpot)
-                        && !rules[k.id()].forbid
+                        && !rules[k.id()].forbidden
                 })
                 .collect();
             player.diseases.cure();
@@ -311,7 +313,7 @@ pub fn burn_items(
 
 pub fn pickup_items(
     mut commands: Commands,
-    scheme: Res<SchemeData>,
+    map: Res<MapData>,
     items: Query<(Entity, &Item)>,
     mut players: Query<(&mut Player, &SimPos), Without<Dead>>,
     mut sfx: ResMut<SfxQueue>,
@@ -323,7 +325,7 @@ pub fn pickup_items(
             .find(|(_, pos)| world_to_cell(pos.cur) == item.cell)
         {
             let before = player.diseases.mask();
-            apply_powerup(&mut player, item.kind, &scheme.powerups, &mut rng);
+            apply_powerup(&mut player, item.kind, &map.powerups, &mut rng);
             let infected = player.diseases.is_sick() && player.diseases.mask() != before;
             sfx.push(match item.kind {
                 Powerup::Jackpot => Sfx::Jackpot,
@@ -366,13 +368,13 @@ mod tests {
     use rand::rngs::StdRng;
 
     fn rules() -> [PowerupRule; POWERUP_KINDS] {
-        SchemeData::default().powerups
+        MapData::default().powerups
     }
 
     #[test]
     fn drop_rate_and_forbidden_items() {
         let mut rules = rules();
-        rules[Powerup::ExtraBomb.id()].forbid = true;
+        rules[Powerup::ExtraBomb.id()].forbidden = true;
         let mut rng = StdRng::seed_from_u64(1);
         let drops: Vec<_> = (0..20_000)
             .filter_map(|_| roll_drop(&rules, &mut rng))
@@ -396,7 +398,7 @@ mod tests {
         let rate =
             drops.iter().filter(|&&d| d == Powerup::Jackpot).count() as f64 / drops.len() as f64;
         assert!((rate - JACKPOT_CHANCE).abs() < 0.003, "jackpot rate {rate}");
-        rules[Powerup::Jackpot.id()].forbid = true;
+        rules[Powerup::Jackpot.id()].forbidden = true;
         assert!(
             (0..20_000)
                 .filter_map(|_| roll_drop(&rules, &mut rng))
@@ -409,7 +411,7 @@ mod tests {
         // Only Extra Bomb, Flame and the curses allowed: every pick must be a +1 bomb or flame.
         let mut rules = rules();
         for (k, r) in Powerup::ALL.into_iter().zip(&mut rules) {
-            r.forbid = !matches!(
+            r.forbidden = !matches!(
                 k,
                 Powerup::ExtraBomb | Powerup::Flame | Powerup::Skull | Powerup::SuperBad
             );
@@ -430,7 +432,7 @@ mod tests {
     fn no_drop_when_everything_forbidden() {
         let mut rules = rules();
         for r in &mut rules {
-            r.forbid = true;
+            r.forbidden = true;
         }
         let mut rng = StdRng::seed_from_u64(2);
         assert!((0..1000).all(|_| roll_drop(&rules, &mut rng).is_none()));

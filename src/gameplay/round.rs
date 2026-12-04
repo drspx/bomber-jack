@@ -94,9 +94,9 @@ pub fn decide(
     }
 }
 
-/// The 15x11 interior in an inward clockwise spiral, starting at the top-left corner.
-pub fn spiral_order() -> Vec<IVec2> {
-    let (mut x0, mut y0, mut x1, mut y1) = (1, 1, GRID_WIDTH - 2, GRID_HEIGHT - 2);
+/// The interior of a `size` arena in an inward clockwise spiral, starting at the top-left corner.
+pub fn spiral_order(size: IVec2) -> Vec<IVec2> {
+    let (mut x0, mut y0, mut x1, mut y1) = (1, 1, size.x - 2, size.y - 2);
     let mut out = Vec::new();
     while x0 <= x1 && y0 <= y1 {
         out.extend((x0..=x1).map(|x| IVec2::new(x, y0)));
@@ -122,18 +122,16 @@ pub struct SuddenDeath {
     next: usize,
 }
 
-impl Default for SuddenDeath {
-    fn default() -> Self {
+impl SuddenDeath {
+    pub fn new(size: IVec2) -> Self {
         Self {
-            order: spiral_order(),
+            order: spiral_order(size),
             elapsed: 0.0,
             steps: 0,
             next: 0,
         }
     }
-}
 
-impl SuddenDeath {
     /// Cells to turn into walls on this tick, then advance the clock by `dt`.
     pub fn advance(&mut self, dt: f32, is_hard: impl Fn(IVec2) -> bool) -> Vec<IVec2> {
         let due = (self.elapsed / f64::from(WALL_DROP_SECS) + 1e-6) as usize + 1;
@@ -233,7 +231,7 @@ pub fn tick_round(
         }
         let drops = state
             .sudden_death
-            .get_or_insert_default()
+            .get_or_insert_with(|| SuddenDeath::new(arena.size))
             .advance(dt, |c| arena.get(c) == Tile::HardBlock);
         if !drops.is_empty() {
             sfx.push(Sfx::WallDrop);
@@ -319,13 +317,14 @@ pub fn animate_walls(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::gameplay::scheme::SchemeData;
+    use crate::gameplay::map::MapData;
 
     const TICK: f32 = 1.0 / 60.0;
+    const CLASSIC: IVec2 = IVec2::new(17, 13);
 
     #[test]
     fn spiral_walks_the_interior_inward_clockwise() {
-        let s = spiral_order();
+        let s = spiral_order(CLASSIC);
         assert_eq!(s.len(), 15 * 11);
         let unique: std::collections::HashSet<_> = s.iter().collect();
         assert_eq!(unique.len(), s.len());
@@ -353,7 +352,7 @@ mod tests {
 
     /// Run Sudden Death for `secs` against `arena`, applying drops; returns (tick, cell) pairs.
     fn run(arena: &mut Arena, secs: f32) -> Vec<(u32, IVec2)> {
-        let mut sd = SuddenDeath::default();
+        let mut sd = SuddenDeath::new(CLASSIC);
         let mut log = Vec::new();
         for tick in 0..(secs / TICK).round() as u32 {
             for c in sd.advance(TICK, |c| arena.get(c) == Tile::HardBlock) {
@@ -366,9 +365,9 @@ mod tests {
 
     #[test]
     fn walls_drop_every_0_4s_skipping_pillars() {
-        let mut arena = Arena::from_scheme(
-            &SchemeData {
-                density: 0,
+        let mut arena = Arena::from_map(
+            &MapData {
+                soft_block_chance: 0.0,
                 ..default()
             },
             &mut rand::rng(),
@@ -385,14 +384,14 @@ mod tests {
         );
 
         // The second ring passes pillars at even coordinates without spending a step on them.
-        let mut arena = Arena::from_scheme(
-            &SchemeData {
-                density: 0,
+        let mut arena = Arena::from_map(
+            &MapData {
+                soft_block_chance: 0.0,
                 ..default()
             },
             &mut rand::rng(),
         );
-        let pillars = spiral_order()
+        let pillars = spiral_order(CLASSIC)
             .into_iter()
             .filter(|&c| arena.get(c) == Tile::HardBlock)
             .count();
@@ -403,7 +402,7 @@ mod tests {
         let gaps: Vec<_> = log.windows(2).map(|w| w[1].0 - w[0].0).collect();
         assert!(gaps.iter().all(|&g| g == 24), "{gaps:?}");
         assert!(log.iter().all(|&(_, c)| c.x % 2 == 1 || c.y % 2 == 1));
-        let s = spiral_order();
+        let s = spiral_order(CLASSIC);
         assert!(
             log.windows(2).all(|w| {
                 let pos = |c| s.iter().position(|&x| x == c).unwrap();

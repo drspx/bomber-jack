@@ -3,8 +3,6 @@
 use bevy::prelude::*;
 use serde::{Deserialize, Serialize};
 
-pub const GRID_WIDTH: i32 = 17;
-pub const GRID_HEIGHT: i32 = 13;
 pub const TILE_SIZE: f32 = 64.0;
 
 pub const FIXED_HZ: f64 = 60.0;
@@ -218,31 +216,22 @@ impl Dir {
     }
 }
 
-pub fn in_bounds(cell: IVec2) -> bool {
-    cell.x >= 0 && cell.y >= 0 && cell.x < GRID_WIDTH && cell.y < GRID_HEIGHT
+/// Wrap a cell into the playable interior of a `size` arena (thrown bombs fly off one edge and in
+/// at the other).
+pub fn wrap_interior(cell: IVec2, size: IVec2) -> IVec2 {
+    (cell - 1).rem_euclid(size - 2) + 1
 }
 
-/// Wrap a cell into the playable interior (thrown bombs fly off one edge and in at the other).
-pub fn wrap_interior(cell: IVec2) -> IVec2 {
-    IVec2::new(
-        (cell.x - 1).rem_euclid(GRID_WIDTH - 2) + 1,
-        (cell.y - 1).rem_euclid(GRID_HEIGHT - 2) + 1,
-    )
-}
-
-/// World-space center of a grid cell. The grid is centered on the origin.
+/// World-space center of a grid cell. Cell `(0, 0)` is at the origin; rows grow downward.
 pub fn cell_to_world(cell: IVec2) -> Vec2 {
-    Vec2::new(
-        (cell.x as f32 - (GRID_WIDTH - 1) as f32 / 2.0) * TILE_SIZE,
-        ((GRID_HEIGHT - 1) as f32 / 2.0 - cell.y as f32) * TILE_SIZE,
-    )
+    Vec2::new(cell.x as f32, -cell.y as f32) * TILE_SIZE
 }
 
 /// Grid cell containing a world-space point.
 pub fn world_to_cell(pos: Vec2) -> IVec2 {
     IVec2::new(
-        (pos.x / TILE_SIZE + (GRID_WIDTH - 1) as f32 / 2.0).round() as i32,
-        ((GRID_HEIGHT - 1) as f32 / 2.0 - pos.y / TILE_SIZE).round() as i32,
+        (pos.x / TILE_SIZE).round() as i32,
+        (-pos.y / TILE_SIZE).round() as i32,
     )
 }
 
@@ -251,7 +240,7 @@ pub fn world_to_cell(pos: Vec2) -> IVec2 {
 // other `ServerMessage` on `DefaultChannel::ReliableOrdered`.
 // ---------------------------------------------------------------------------------------------
 
-pub const PROTOCOL_ID: u64 = 0xA70B_0007;
+pub const PROTOCOL_ID: u64 = 0xA70B_0008;
 pub const DEFAULT_PORT: u16 = 5000;
 
 pub type NetCell = [i8; 2];
@@ -382,7 +371,7 @@ pub const WINS_CHOICES: [u8; 4] = [1, 2, 3, 5];
 /// Host-editable match rules.
 #[derive(Resource, Serialize, Deserialize, Clone, Debug, PartialEq)]
 pub struct MatchSettings {
-    /// `.sch` file name inside `assets/maps/`.
+    /// Map file name inside `assets/maps/`.
     pub map: String,
     pub round_secs: u16,
     pub sudden_death: bool,
@@ -395,7 +384,7 @@ pub struct MatchSettings {
 impl Default for MatchSettings {
     fn default() -> Self {
         Self {
-            map: "classic.sch".into(),
+            map: "classic.ron".into(),
             round_secs: 180,
             sudden_death: true,
             wins_needed: 3,
@@ -442,11 +431,12 @@ pub enum ServerMessage {
     Welcome {
         slot: u8,
     },
-    /// Full state: on every round start and to late joiners. `tiles` is row-major 17x13.
+    /// Full state: on every round start and to late joiners. `tiles` is row-major, `size` wide.
     RoundStart {
         round: u32,
-        /// Arena tileset (`SchemeData::theme`).
+        /// Arena tileset (`MapData::theme`).
         theme: String,
+        size: NetCell,
         tiles: Vec<Tile>,
         items: Vec<NetItem>,
         bombs: Vec<BombSpawn>,
@@ -495,13 +485,13 @@ mod tests {
 
     #[test]
     fn cell_world_roundtrip() {
-        for y in 0..GRID_HEIGHT {
-            for x in 0..GRID_WIDTH {
+        for y in 0..20 {
+            for x in 0..30 {
                 let c = IVec2::new(x, y);
                 assert_eq!(world_to_cell(cell_to_world(c)), c);
             }
         }
-        assert_eq!(cell_to_world(IVec2::new(8, 6)), Vec2::ZERO);
+        assert_eq!(cell_to_world(IVec2::new(2, 1)), Vec2::new(128.0, -64.0));
     }
 
     #[test]
@@ -522,6 +512,7 @@ mod tests {
             ServerMessage::RoundStart {
                 round: 2,
                 theme: "park".into(),
+                size: [3, 1],
                 tiles: vec![Tile::HardBlock, Tile::SoftBlock, Tile::Floor],
                 items: vec![NetItem {
                     id: u64::MAX,
@@ -553,7 +544,7 @@ mod tests {
                     },
                 ],
                 settings: MatchSettings {
-                    map: "arena two.sch".into(),
+                    map: "arena two.ron".into(),
                     round_secs: 300,
                     sudden_death: false,
                     wins_needed: 5,

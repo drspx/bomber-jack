@@ -247,6 +247,7 @@ impl Shake {
 fn shake_camera(
     time: Res<Time>,
     mut shake: ResMut<Shake>,
+    arena: Res<super::grid::Arena>,
     mut cameras: Query<&mut Transform, With<Camera2d>>,
 ) {
     shake.tick(time.delta_secs());
@@ -257,9 +258,10 @@ fn shake_camera(
     } else {
         Vec2::ZERO
     };
+    let pos = arena.center() + offset;
     for mut tf in &mut cameras {
-        tf.translation.x = offset.x;
-        tf.translation.y = offset.y;
+        tf.translation.x = pos.x;
+        tf.translation.y = pos.y;
     }
 }
 

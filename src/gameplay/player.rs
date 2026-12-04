@@ -360,11 +360,8 @@ mod tests {
 
     /// Open floor everywhere except the border and even-coordinate pillars.
     fn pillars(cell: IVec2) -> bool {
-        !in_bounds(cell)
-            || cell.x == 0
-            || cell.y == 0
-            || cell.x == GRID_WIDTH - 1
-            || cell.y == GRID_HEIGHT - 1
+        !(1..16).contains(&cell.x)
+            || !(1..12).contains(&cell.y)
             || (cell.x % 2 == 0 && cell.y % 2 == 0)
     }
 

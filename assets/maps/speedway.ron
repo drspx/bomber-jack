@@ -1,0 +1,23 @@
+// Speedway: long open straights and everyone starts on three pairs of skates
+// Everyone starts with 3 Skates.
+(
+    name: "Speedway",
+    theme: "track",
+    soft_block_chance: 0.55,
+    powerups: {
+        Skate: (start: 3),
+    },
+    layout: [
+        "0......4......2",
+        ".######.######.",
+        "...............",
+        ".#.#.#.#.#.#.#.",
+        ".......8.......",
+        "6##.##...##.##7",
+        ".......9.......",
+        ".#.#.#.#.#.#.#.",
+        "...............",
+        ".######.######.",
+        "3......5......1",
+    ],
+)
