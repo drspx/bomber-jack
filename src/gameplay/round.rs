@@ -3,9 +3,9 @@
 use bevy::prelude::*;
 use serde::{Deserialize, Serialize};
 
+use super::animal::Animal;
 use super::audio::SfxQueue;
 use super::bomb::Bomb;
-use super::dog::Dog;
 use super::grid::Arena;
 use super::items::Item;
 use super::player::{Dead, Player, SimPos};
@@ -202,7 +202,7 @@ pub fn tick_round(
     players: Query<(Entity, &Player, &SimPos, Has<Dead>)>,
     bombs: Query<(Entity, &Bomb)>,
     items: Query<(Entity, &Item)>,
-    mut dogs: Query<&mut Dog>,
+    mut animals: Query<&mut Animal>,
 ) {
     let dt = time.delta_secs();
     state.clock += dt;
@@ -255,10 +255,9 @@ pub fn tick_round(
                     commands.entity(e).despawn();
                 }
             }
-            for mut dog in &mut dogs {
-                if dog.alive && world_to_cell(dog.pos) == cell {
-                    dog.alive = false;
-                    sfx.push(Sfx::Yelp);
+            for mut animal in &mut animals {
+                if world_to_cell(animal.pos) == cell {
+                    animal.kill(&mut sfx);
                 }
             }
             for (e, i) in &items {

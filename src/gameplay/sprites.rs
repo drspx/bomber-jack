@@ -22,10 +22,11 @@ pub const ARENA_EXPLOSIVE: usize = 3;
 const ARENA_TILES: u32 = 4;
 
 /// Arena tilesets (`assets/sprites/arena_<theme>.png`) selectable with the scheme `-T` command.
-pub const THEMES: [&str; 6] = ["classic", "park", "ice", "lava", "keg", "track"];
+pub const THEMES: [&str; 7] = ["classic", "park", "ice", "lava", "keg", "track", "jungle"];
 
-const DOG_COLS: u32 = 4;
-const DOG_ROWS: u32 = 6;
+/// Animal sheets (`dog_sheet.png`, `lion_sheet.png`, `gorilla_sheet.png`) share one layout.
+const ANIMAL_COLS: u32 = 4;
+const ANIMAL_ROWS: u32 = 6;
 
 pub const BOMBER_COLS: usize = 6;
 const BOMBER_IDLE_ROW: usize = 0;
@@ -56,8 +57,9 @@ pub struct SpriteAssets {
     pub fx_layout: Handle<TextureAtlasLayout>,
     pub items: Handle<Image>,
     pub items_layout: Handle<TextureAtlasLayout>,
-    pub dog: Handle<Image>,
-    pub dog_layout: Handle<TextureAtlasLayout>,
+    /// Indexed by `Species as usize`.
+    pub animals: [Handle<Image>; 3],
+    pub animal_layout: Handle<TextureAtlasLayout>,
 }
 
 impl FromWorld for SpriteAssets {
@@ -67,12 +69,13 @@ impl FromWorld for SpriteAssets {
             .iter()
             .map(|t| (t.to_string(), server.load(format!("sprites/arena_{t}.png"))))
             .collect();
-        let (bomber, fx, items, dog) = (
+        let (bomber, fx, items) = (
             server.load("sprites/bomber_base.png"),
             server.load("sprites/fx_sheet.png"),
             server.load("sprites/items_sheet.png"),
-            server.load("sprites/dog_sheet.png"),
         );
+        let animals =
+            ["dog", "lion", "gorilla"].map(|a| server.load(format!("sprites/{a}_sheet.png")));
         let mut layouts = world.resource_mut::<Assets<TextureAtlasLayout>>();
         let mut grid = |frame, cols, rows| {
             layouts.add(TextureAtlasLayout::from_grid(
@@ -88,10 +91,10 @@ impl FromWorld for SpriteAssets {
             bomber_layout: grid(FRAME, BOMBER_COLS as u32, 6),
             fx_layout: grid(FRAME, FX_COLS as u32, 4),
             items_layout: grid(ITEM_FRAME, POWERUP_KINDS as u32, 1),
-            dog_layout: grid(FRAME, DOG_COLS, DOG_ROWS),
+            animal_layout: grid(FRAME, ANIMAL_COLS, ANIMAL_ROWS),
             arena: themes["classic"].clone(),
             themes,
-            dog,
+            animals,
             bomber,
             fx,
             items,
@@ -123,8 +126,13 @@ impl SpriteAssets {
         }
     }
 
-    pub fn dog(&self) -> Sprite {
-        Self::sprite(&self.dog, &self.dog_layout, 0)
+    pub fn animal(&self, species: Species) -> Sprite {
+        let mut sprite = Self::sprite(&self.animals[species as usize], &self.animal_layout, 0);
+        // The big cats and apes are drawn a bit larger than a tile.
+        if species != Species::Dog {
+            sprite.custom_size = Some(Vec2::splat(TILE_SIZE * 1.2));
+        }
+        sprite
     }
 
     pub fn tile(&self, index: usize) -> Sprite {

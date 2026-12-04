@@ -13,10 +13,10 @@ use bevy_renet::renet::{ConnectionConfig, DefaultChannel};
 use bevy_renet::{RenetClient, RenetClientPlugin, RenetReceive, client_connected};
 use rand::RngExt;
 
+use crate::gameplay::animal::{Animal, spawn_animal};
 use crate::gameplay::audio::SfxQueue;
 use crate::gameplay::bomb::{self, Bomb, BombMotion, spawn_flame};
 use crate::gameplay::bots::{self, Bot};
-use crate::gameplay::dog::{Dog, spawn_dog};
 use crate::gameplay::grid::{Arena, FlameCell};
 use crate::gameplay::items::{Diseases, Item, Powerup, spawn_item};
 use crate::gameplay::lobby::{MySlot, ToggleReady};
@@ -405,7 +405,7 @@ pub fn apply_snapshot(
     sprites: Res<SpriteAssets>,
     mut players: Query<(&mut Player, &mut SimPos, Has<Dead>, Entity)>,
     mut bombs: Query<(&NetId, &mut Bomb)>,
-    mut dogs: Query<&mut Dog>,
+    mut animals: Query<&mut Animal>,
     mut round: ResMut<RoundState>,
 ) {
     for (_, mut pos, ..) in &mut players {
@@ -414,8 +414,8 @@ pub fn apply_snapshot(
     for (_, mut b) in &mut bombs {
         b.prev = b.pos;
     }
-    for mut d in &mut dogs {
-        d.prev = d.pos;
+    for mut a in &mut animals {
+        a.prev = a.pos;
     }
     let Some(snap) = state.next_snapshot() else {
         return;
@@ -459,21 +459,26 @@ pub fn apply_snapshot(
             }
         }
     }
-    for nd in &snap.dogs {
-        let apply = |d: &mut Dog| {
-            d.pos = vec(nd.pos);
-            d.facing = nd.facing;
+    for na in &snap.animals {
+        let apply = |a: &mut Animal| {
+            a.pos = vec(na.pos);
+            a.facing = na.facing;
             // Death is sticky, like players.
-            d.alive &= nd.alive;
-            d.bite = if nd.biting { DOG_BITE_POSE_SECS } else { 0.0 };
+            a.alive &= na.alive;
+            a.attack = if na.attacking {
+                a.species.attack_pose_secs()
+            } else {
+                0.0
+            };
+            a.lift = na.lift;
         };
-        match dogs.iter_mut().find(|d| d.id == nd.id) {
-            Some(mut d) => apply(&mut d),
+        match animals.iter_mut().find(|a| a.id == na.id) {
+            Some(mut a) => apply(&mut a),
             None => {
-                let mut dog = Dog::new(nd.id, world_to_cell(vec(nd.pos)));
-                apply(&mut dog);
-                dog.prev = dog.pos;
-                spawn_dog(&mut commands, &sprites, dog);
+                let mut animal = Animal::new(na.id, na.species, world_to_cell(vec(na.pos)));
+                apply(&mut animal);
+                animal.prev = animal.pos;
+                spawn_animal(&mut commands, &sprites, animal);
             }
         }
     }
@@ -539,7 +544,7 @@ mod tests {
             time_left: 0.0,
             players,
             bombs: Vec::new(),
-            dogs: Vec::new(),
+            animals: Vec::new(),
         }
     }
 
@@ -603,8 +608,8 @@ mod tests {
         world.insert_resource(SpriteAssets {
             arena: default(),
             themes: default(),
-            dog: default(),
-            dog_layout: default(),
+            animals: default(),
+            animal_layout: default(),
             arena_layout: default(),
             bomber: default(),
             bomber_layout: default(),

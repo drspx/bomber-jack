@@ -46,3 +46,9 @@ make click 0.05 "0.5*sin(2*PI*1500*t)*exp(-80*t)"
 # Dog: two short growly barks, and a falling yelp when it's blown up.
 make bite 0.35 "0.7*sin(2*PI*(260*t+90*sin(2*PI*30*t)))*exp(-14*mod(t,0.16))*lt(t,0.3) + 0.25*$NOISE*exp(-30*mod(t,0.16))" "lowpass=f=1800"
 make yelp 0.45 "0.5*sin(2*PI*(1100*t-900*t*t))*(1-t/0.45)" "lowpass=f=3500"
+# Jungle: a rumbling lion roar, a gorilla ground-pound thud, and a low groan when either is blown up.
+make roar 1.1 "(0.6*sin(2*PI*(110*t+25*sin(2*PI*6*t))) + 0.5*$NOISE*(0.6+0.4*sin(2*PI*35*t)))*sin(PI*t/1.1)" "lowpass=f=900"
+make pound 0.4 "0.9*sin(2*PI*55*t)*exp(-9*t) + 0.6*$NOISE*exp(-25*t) + 0.5*sin(2*PI*55*(t-0.12))*exp(-9*(t-0.12))*gte(t,0.12)" "lowpass=f=700"
+make groan 0.8 "0.6*sin(2*PI*(180*t-70*t*t) + 2*sin(2*PI*7*t))*(1-t/0.8)" "lowpass=f=1200"
+# Jackpot: a fast rising golden arpeggio with a shimmering sparkle tail.
+make jackpot 1.2 "0.35*sin(2*PI*if(lt(t,0.08),523,if(lt(t,0.16),659,if(lt(t,0.24),784,if(lt(t,0.32),1047,if(lt(t,0.40),1319,1568)))))*t)*if(lt(t,0.4),1,exp(-2.5*(t-0.4))) + 0.12*sin(2*PI*3136*t)*(0.5+0.5*sin(2*PI*14*t))*gte(t,0.4)*exp(-3*(t-0.4))"

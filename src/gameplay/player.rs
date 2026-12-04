@@ -22,7 +22,7 @@ pub struct Player {
     pub trigger: bool,
     pub golden: bool,
     pub diseases: Diseases,
-    /// Seconds left of a dog bite: stunned while above `STUN_GRACE_SECS`, bite-proof until 0.
+    /// Seconds left of a dog bite or gorilla punch: stunned while above `STUN_GRACE_SECS`, bite-proof until 0.
     pub stun: f32,
 }
 
@@ -46,7 +46,7 @@ impl Player {
         }
     }
 
-    /// Bitten by a dog: can't move, bomb or act.
+    /// Bitten by a dog or punched by a gorilla: can't move, bomb or act.
     pub fn stunned(&self) -> bool {
         self.stun > STUN_GRACE_SECS
     }

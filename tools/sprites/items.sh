@@ -1,7 +1,7 @@
 # shellcheck shell=bash
 # Power-up icon sheet: items_sheet.png. Sourced by placeholder_sprites.sh.
 
-# Items: 13 icons, 48x48, indices match SCH powerup ids
+# Items: 14 icons, 48x48, indices match SCH powerup ids
 item() { # idx bg layers...
   local i=$1 bg=$2 d=$W/items
   shift 2
@@ -95,5 +95,12 @@ items_sheet() {
     -fill '#fff4c0' -stroke '#3a2a00' -strokewidth 6 -annotate +0+8 '?' "$d/e12.png"
   item 12 '#b040c0' "$d/e12.png"
 
-  row "$OUT_DIR/items_sheet.png" "$d"/i{0,1,2,3,4,5,6,7,8,9,10,11,12}_48.png
+  # Jackpot: gold star with "x10" on a gold tile.
+  part "$d/e13a.png" '#ffd030' "polygon 128,34 152,98 220,100 166,140 186,206 128,168 70,206 90,140 36,100 104,98" 12
+  flat "$d/e13b.png" -fill 'rgba(255,255,255,0.75)' -draw "ellipse 108,100 18,10 -30,330"
+  magick -size ${S}x${S} xc:none -font "$FONT" -pointsize 74 -gravity center \
+    -fill '#fff8d0' -stroke '#5a3a00' -strokewidth 5 -annotate +0+78 'x10' "$d/e13c.png"
+  item 13 '#a01820' "$d/e13a.png" "$d/e13b.png" "$d/e13c.png"
+
+  row "$OUT_DIR/items_sheet.png" "$d"/i{0,1,2,3,4,5,6,7,8,9,10,11,12,13}_48.png
 }

@@ -49,12 +49,13 @@ Pick a map in the lobby. All `.sch` files in `assets/maps/` are listed:
 
 - **Classic Arena**: the original pillar grid.
 - **Dog Park**: open lawn with two dogs that chase and bite (2 s stun). Block them with bombs or blow them up.
+- **Jungle Ruins**: overgrown temple ruins with crate clusters. A lion hunts the clearing and eats anyone it catches; two gorillas climb over the crates and punch (2 s stun). Bombs and flames work on both.
 - **Frozen Lake**: ice rink with an open middle; everyone starts with Kick.
 - **Lava Forge**: tight furnace corridors; everyone starts with an extra Flame.
 - **Powder Keg**: gunpowder warehouse packed with kegs; about a third are red TNT kegs. They blow up with range 2 when hit and can chain.
 - **Speedway**: race track with long open straights; everyone starts with 3 Skates.
 
-See [`SCH_PARSER_SPEC.md`](SCH_PARSER_SPEC.md) for the format, including the `-T` tileset, `-D` dog and `-E` explosive-block commands.
+See [`SCH_PARSER_SPEC.md`](SCH_PARSER_SPEC.md) for the format, including the `-T` tileset, `-D` dog, `-L` lion, `-G` gorilla and `-E` explosive-block commands.
 
 ## Development
 

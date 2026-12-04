@@ -1,7 +1,7 @@
+pub mod animal;
 pub mod audio;
 pub mod bomb;
 pub mod bots;
-pub mod dog;
 pub mod grid;
 pub mod items;
 pub mod lobby;
@@ -116,7 +116,7 @@ impl Plugin for GameplayPlugin {
                     sprites::animate_players,
                     sprites::animate_bombs,
                     sprites::animate_flames,
-                    dog::animate_dogs,
+                    animal::animate_animals,
                     round::animate_walls,
                     reset_round_on_key
                         .run_if(in_state(AppState::Match))
@@ -132,8 +132,8 @@ impl Plugin for GameplayPlugin {
                         bots::bot_think,
                         bomb::player_actions,
                         player::move_players,
-                        dog::move_dogs,
-                        dog::dog_bites,
+                        animal::move_animals,
+                        animal::animal_attacks,
                         bomb::kick_bombs,
                         player::update_passable_bombs,
                         bomb::move_bombs,
@@ -149,7 +149,7 @@ impl Plugin for GameplayPlugin {
                         items::tick_diseases,
                         items::spread_diseases,
                         player::kill_players_in_flames,
-                        dog::kill_dogs_in_flames,
+                        animal::kill_animals_in_flames,
                     )
                         .chain(),
                     round::tick_round,
@@ -295,7 +295,7 @@ fn start_round(
     sprites.use_theme(&scheme.theme);
     *arena = Arena::from_scheme(&scheme, &mut rand::rng());
     spawn_arena(&mut commands, &mut arena, &sprites);
-    dog::spawn_dogs(&mut commands, &sprites, &scheme);
+    animal::spawn_animals(&mut commands, &sprites, &scheme);
     for (id, &seat) in seats.0.iter().enumerate() {
         let seat = match seat {
             Seat::Human(keys) if autopilot.0 && keys == KEY_BINDINGS[0] => Seat::Bot,

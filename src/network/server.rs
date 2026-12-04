@@ -13,10 +13,10 @@ use bevy_renet::netcode::{
 use bevy_renet::renet::{ConnectionConfig, DefaultChannel, ServerEvent};
 use bevy_renet::{RenetServer, RenetServerEvent, RenetServerPlugin};
 
+use crate::gameplay::animal::Animal;
 use crate::gameplay::audio::SfxQueue;
 use crate::gameplay::bomb::{Bomb, BombMotion, Flame};
 use crate::gameplay::bots::Bot;
-use crate::gameplay::dog::Dog;
 use crate::gameplay::grid::Arena;
 use crate::gameplay::items::Item;
 use crate::gameplay::lobby::{LobbyState, MySlot};
@@ -386,7 +386,7 @@ fn broadcast(
     bombs: Query<(Entity, &Bomb)>,
     items: Query<(Entity, &Item)>,
     new_flames: Query<&Flame, Added<Flame>>,
-    dogs: Query<&Dog>,
+    animals: Query<&Animal>,
 ) {
     let mut events = Vec::new();
 
@@ -480,14 +480,16 @@ fn broadcast(
                 motion: to_net_motion(b.motion),
             })
             .collect(),
-        dogs: dogs
+        animals: animals
             .iter()
-            .map(|d| NetDog {
-                id: d.id,
-                pos: net_pos(d.pos),
-                facing: d.facing,
-                alive: d.alive,
-                biting: d.bite > 0.0,
+            .map(|a| NetAnimal {
+                id: a.id,
+                species: a.species,
+                pos: net_pos(a.pos),
+                facing: a.facing,
+                alive: a.alive,
+                attacking: a.attack > 0.0,
+                lift: a.lift,
             })
             .collect(),
     });

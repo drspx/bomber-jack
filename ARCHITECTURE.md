@@ -33,13 +33,13 @@ A fast-paced, 10-player online multiplayer party game inspired by *Atomic Bomber
     ├── gameplay/
     │   ├── mod.rs
     │   ├── grid.rs     # 17x13 arena grid (15x11 playable) built from a scheme, explosion propagation
-    │   ├── scheme.rs   # .SCH parser (SchemeData: blocks, spawns, -B density, -P power-up rules, -T tileset, -D dogs)
+    │   ├── scheme.rs   # .SCH parser (SchemeData: blocks, spawns, -B density, -P power-up rules, -T tileset, -D/-L/-G animals)
     │   ├── sprites.rs  # Texture-atlas handles & sprite animation systems
     │   ├── player.rs   # Movement, corner-clipping physics, player state
     │   ├── bomb.rs     # Bomb timers, chain reactions, kick/punch/grab/jelly/spooge/trigger
     │   ├── items.rs    # Power-ups & Skull/Super Bad Disease state machine
     │   ├── bots.rs     # Basic local AI bots (testing aid)
-    │   ├── dog.rs      # Dog hazard: chase/wander AI, bite stun, death (maps with -D spawns)
+    │   ├── animal.rs   # Animal hazards (dog/lion/gorilla): chase/wander AI, stun or kill, gorilla box climbing, death
     │   ├── round.rs    # Round clock, Sudden Death spiral, draw window, best-of-N scoreboard
     │   ├── lobby.rs    # Lobby seats, ready-up & countdown
     │   └── audio.rs    # Sound-effect queue/playback & camera shake

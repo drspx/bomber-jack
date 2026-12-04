@@ -27,8 +27,8 @@ Welcome, AI Developer. Before writing any code, read the specification files in 
   - `player.rs`: `Player` stats and effective speed/range/fuse, per-entity `PlayerInput` (written by `Human` keyboard bindings in `Update` or by bots in `FixedUpdate`), movement.
   - `bomb.rs`: `Bomb` with `BombMotion` (`Stationary`/`Sliding`/`Airborne`/`Carried`), `player_actions` (Bomb/Action buttons), kick, fuses, detonation and item drops.
   - `items.rs`: `Powerup` (ids = `-P` ids = `items_sheet.png` indices), `roll_drop`, `apply_powerup`, `Diseases` (timer, contagion).
-  - `bots.rs`: BFS bots that flee blast zones (and dogs), bomb crates/enemies when an escape exists, and collect items.
-  - `dog.rs`: `Dog` hazard from `-D` scheme spawns: tile-to-tile chase/wander, bites set `Player::stun`, dies in flames or under a Sudden Death wall. Synced to clients as `Snapshot::dogs`.
+  - `bots.rs`: BFS bots that flee blast zones (and animals), bomb crates/enemies when an escape exists, and collect items.
+  - `animal.rs`: `Animal` hazards (`Species` Dog/Lion/Gorilla) from `-D`/`-L`/`-G` scheme spawns: tile-to-tile chase/wander; dogs bite and gorillas punch (set `Player::stun`), lions kill (insert `Dead`); gorillas can walk on soft blocks (`lift` for the jump). Die in flames or under a Sudden Death wall. Synced to clients as `Snapshot::animals`.
   - `sprites.rs`: `SpriteAssets` atlas handles (incl. the 48x48 `items_sheet.png`) plus the animation systems. The arena tileset follows the scheme's `-T` theme (`SpriteAssets::use_theme`; clients get it in `RoundStart`). Diseased players flash green; stunned ones wobble.
 - **UI:** `src/ui/` (`menu.rs`, `lobby.rs`, `hud.rs`) is Bevy UI rebuilt from resources on change; buttons emit a `UiAction` event handled in `ui/mod.rs`.
 - **Network:** The protocol types (`ClientInput`, `ServerMessage`, `Snapshot`) and `encode`/`decode` are in `src/shared.rs`. `src/network/mod.rs` parses the CLI into `Launch`/`NetMode` and starts local/host/client sessions at runtime (renet resources are inserted on Host/Join and removed on Leave).

@@ -6,8 +6,8 @@ use std::collections::{HashMap, HashSet, VecDeque};
 use bevy::prelude::*;
 use rand::RngExt;
 
+use super::animal::Animal;
 use super::bomb::{Bomb, Flame};
-use super::dog::Dog;
 use super::grid::{Arena, propagate_explosion};
 use super::items::{Disease, Item};
 use super::player::{Dead, Player, PlayerInput, SimPos, hitbox_cells};
@@ -71,7 +71,7 @@ pub fn bot_think(
     flames: Query<&Flame>,
     items: Query<&Item>,
     players: Query<(Entity, &SimPos), (With<Player>, Without<Dead>)>,
-    dogs: Query<&Dog>,
+    animals: Query<&Animal>,
     mut bots: Query<(Entity, &Player, &SimPos, &mut PlayerInput, &mut Bot), Without<Dead>>,
 ) {
     let grounded: Vec<(IVec2, &Bomb)> = bombs.iter().filter_map(|b| Some((b.cell()?, b))).collect();
@@ -85,11 +85,15 @@ pub fn bot_think(
                 .map(|f| f.cell),
         );
     }
-    // Keep clear of dogs: their tile and the one they're heading for.
-    for dog in dogs.iter().filter(|d| d.alive) {
-        let cell = world_to_cell(dog.pos);
+    // Keep clear of animals: their tile and the one they're heading for, and every tile next
+    // to a lion or gorilla (one kills, the other has long arms).
+    for animal in animals.iter().filter(|a| a.alive) {
+        let cell = world_to_cell(animal.pos);
         danger.insert(cell);
-        danger.insert(cell + dog.facing.grid_delta());
+        danger.insert(cell + animal.facing.grid_delta());
+        if animal.species != Species::Dog {
+            danger.extend(Dir::ALL.map(|d| cell + d.grid_delta()));
+        }
     }
     let item_cells: HashSet<IVec2> = items.iter().map(|i| i.cell).collect();
     let mut rng = rand::rng();

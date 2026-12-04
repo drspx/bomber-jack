@@ -47,6 +47,10 @@ pub struct SoundAssets {
     pub click: Handle<AudioSource>,
     pub bite: Handle<AudioSource>,
     pub yelp: Handle<AudioSource>,
+    pub roar: Handle<AudioSource>,
+    pub pound: Handle<AudioSource>,
+    pub groan: Handle<AudioSource>,
+    pub jackpot: Handle<AudioSource>,
 }
 
 impl FromWorld for SoundAssets {
@@ -71,6 +75,10 @@ impl FromWorld for SoundAssets {
             click: load("click"),
             bite: load("bite"),
             yelp: load("yelp"),
+            roar: load("roar"),
+            pound: load("pound"),
+            groan: load("groan"),
+            jackpot: load("jackpot"),
         }
     }
 }
@@ -88,6 +96,10 @@ impl SoundAssets {
             Sfx::HurryUp => (&self.hurry_up, 0.9),
             Sfx::Bite => (&self.bite, 0.8),
             Sfx::Yelp => (&self.yelp, 0.7),
+            Sfx::Roar => (&self.roar, 0.9),
+            Sfx::Pound => (&self.pound, 0.8),
+            Sfx::Groan => (&self.groan, 0.8),
+            Sfx::Jackpot => (&self.jackpot, 0.9),
         }
     }
 }
