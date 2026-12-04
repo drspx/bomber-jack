@@ -1,70 +1,91 @@
-//! 17x13 arena grid: building from `.SCH` schemes and explosion propagation.
+//! The arena grid: building it from a map, and explosion propagation.
 
 use std::collections::HashMap;
 
 use bevy::prelude::*;
 use rand::{Rng, RngExt};
 
-use super::scheme::{SCHEME_COLS, SCHEME_ROWS, SchemeCell, SchemeData};
+use super::map::{MapCell, MapData};
 use crate::shared::*;
 
-#[derive(Resource, Clone)]
+/// World grid: the map layout wrapped in a ring of hard walls. Cell `(0, 0)` is the top-left wall.
+#[derive(Resource, Clone, Default)]
 pub struct Arena {
-    pub tiles: [[Tile; GRID_WIDTH as usize]; GRID_HEIGHT as usize],
+    pub size: IVec2,
+    /// Row-major.
+    tiles: Vec<Tile>,
     /// Render entities for soft blocks, so they can be despawned when destroyed.
     pub soft_entities: HashMap<IVec2, Entity>,
 }
 
-impl Default for Arena {
-    fn default() -> Self {
-        Self {
-            tiles: [[Tile::Floor; GRID_WIDTH as usize]; GRID_HEIGHT as usize],
-            soft_entities: HashMap::new(),
-        }
-    }
-}
-
 impl Arena {
+    pub fn new(size: IVec2, tiles: Vec<Tile>) -> Option<Self> {
+        (size.min_element() >= 0 && tiles.len() == (size.x * size.y) as usize).then(|| Self {
+            size,
+            tiles,
+            soft_entities: HashMap::new(),
+        })
+    }
+
+    pub fn filled(size: IVec2, tile: Tile) -> Self {
+        Self::new(size, vec![tile; (size.x * size.y) as usize]).expect("valid size")
+    }
+
+    pub fn tiles(&self) -> &[Tile] {
+        &self.tiles
+    }
+
+    pub fn in_bounds(&self, cell: IVec2) -> bool {
+        cell.cmpge(IVec2::ZERO).all() && cell.cmplt(self.size).all()
+    }
+
+    /// Every cell, row by row.
+    pub fn cells(&self) -> impl Iterator<Item = IVec2> + use<> {
+        let size = self.size;
+        (0..size.y).flat_map(move |y| (0..size.x).map(move |x| IVec2::new(x, y)))
+    }
+
+    /// World-space center of the arena.
+    pub fn center(&self) -> Vec2 {
+        (cell_to_world(self.size - 1)) / 2.0
+    }
+
     pub fn get(&self, cell: IVec2) -> Tile {
-        if in_bounds(cell) {
-            self.tiles[cell.y as usize][cell.x as usize]
+        if self.in_bounds(cell) {
+            self.tiles[(cell.y * self.size.x + cell.x) as usize]
         } else {
             Tile::HardBlock
         }
     }
 
     pub fn set(&mut self, cell: IVec2, tile: Tile) {
-        if in_bounds(cell) {
-            self.tiles[cell.y as usize][cell.x as usize] = tile;
+        if self.in_bounds(cell) {
+            self.tiles[(cell.y * self.size.x + cell.x) as usize] = tile;
         }
     }
 
-    /// Build the 17x13 world grid from a scheme: wrap the 15x11 interior in hard walls,
-    /// roll `.` cells against the scheme density, then clear every player/animal spawn and its open
-    /// neighbours.
-    pub fn from_scheme(scheme: &SchemeData, rng: &mut impl Rng) -> Self {
-        let mut arena = Arena::default();
-        let density = f64::from(scheme.density) / 100.0;
-        let explosive = f64::from(scheme.explosive) / 100.0;
-        for y in 0..GRID_HEIGHT {
-            for x in 0..GRID_WIDTH {
-                let cell = IVec2::new(x, y);
-                let tile = match scheme_cell(scheme, cell) {
-                    None | Some(SchemeCell::Hard) => Tile::HardBlock,
-                    Some(SchemeCell::Soft) => Tile::SoftBlock,
-                    Some(SchemeCell::MaybeSoft) if rng.random_bool(density) => Tile::SoftBlock,
-                    Some(SchemeCell::MaybeSoft | SchemeCell::Empty) => Tile::Floor,
-                };
-                let tile = if tile == Tile::SoftBlock && rng.random_bool(explosive) {
-                    Tile::ExplosiveBlock
-                } else {
-                    tile
-                };
-                arena.set(cell, tile);
-            }
+    /// Build the world grid from a map: wrap the layout in hard walls, roll `.` cells against the
+    /// soft block chance, then clear every player/animal spawn and its open neighbours.
+    pub fn from_map(map: &MapData, rng: &mut impl Rng) -> Self {
+        let mut arena = Arena::filled(map.size(), Tile::HardBlock);
+        for cell in arena.cells() {
+            let tile = match map.cell(cell) {
+                None | Some(MapCell::Hard) => Tile::HardBlock,
+                Some(MapCell::Soft) => Tile::SoftBlock,
+                Some(MapCell::MaybeSoft) if rng.random_bool(map.soft_block_chance) => {
+                    Tile::SoftBlock
+                }
+                Some(MapCell::MaybeSoft | MapCell::Empty) => Tile::Floor,
+            };
+            let tile = if tile == Tile::SoftBlock && rng.random_bool(map.explosive_chance) {
+                Tile::ExplosiveBlock
+            } else {
+                tile
+            };
+            arena.set(cell, tile);
         }
-        let animals = scheme.world_animals().into_iter().map(|(_, c)| c);
-        for spawn in scheme.world_spawns().into_iter().chain(animals) {
+        let animals = map.animals.iter().map(|&(_, c)| c);
+        for spawn in map.spawns.iter().copied().chain(animals) {
             for cell in spawn_protection(spawn) {
                 if arena.get(cell) != Tile::HardBlock {
                     arena.set(cell, Tile::Floor);
@@ -72,16 +93,6 @@ impl Arena {
             }
         }
         arena
-    }
-}
-
-/// Scheme cell for a world-grid cell, or `None` for the outer border.
-fn scheme_cell(scheme: &SchemeData, cell: IVec2) -> Option<SchemeCell> {
-    let (x, y) = (cell.x - 1, cell.y - 1);
-    if (0..SCHEME_COLS as i32).contains(&x) && (0..SCHEME_ROWS as i32).contains(&y) {
-        Some(scheme.cells[y as usize][x as usize])
-    } else {
-        None
     }
 }
 
@@ -185,26 +196,21 @@ pub fn blast(arena: &mut Arena, origins: &[(IVec2, u32)]) -> Explosion {
 mod tests {
     use super::*;
 
-    fn is_border(x: i32, y: i32) -> bool {
-        x == 0 || y == 0 || x == GRID_WIDTH - 1 || y == GRID_HEIGHT - 1
-    }
-
     #[test]
-    fn classic_scheme_layout_rules() {
-        let scheme = SchemeData::default();
-        let arena = Arena::from_scheme(&scheme, &mut rand::rng());
-        for y in 0..GRID_HEIGHT {
-            for x in 0..GRID_WIDTH {
-                if is_border(x, y) || (x % 2 == 0 && y % 2 == 0) {
-                    assert_eq!(arena.get(IVec2::new(x, y)), Tile::HardBlock);
-                } else {
-                    assert_ne!(arena.get(IVec2::new(x, y)), Tile::HardBlock);
-                }
+    fn classic_map_layout_rules() {
+        let map = MapData::default();
+        let arena = Arena::from_map(&map, &mut rand::rng());
+        assert_eq!(arena.size, IVec2::new(17, 13));
+        for c in arena.cells() {
+            let border = c.x == 0 || c.y == 0 || c.x == 16 || c.y == 12;
+            if border || (c.x % 2 == 0 && c.y % 2 == 0) {
+                assert_eq!(arena.get(c), Tile::HardBlock);
+            } else {
+                assert_ne!(arena.get(c), Tile::HardBlock);
             }
         }
-        let spawns = scheme.world_spawns();
-        assert_eq!(spawns.len(), MAX_PLAYERS);
-        for s in spawns {
+        assert_eq!(map.spawns.len(), MAX_PLAYERS);
+        for &s in &map.spawns {
             for c in spawn_protection(s) {
                 if arena.get(c) != Tile::HardBlock {
                     assert_eq!(arena.get(c), Tile::Floor, "spawn area {c} must be floor");
@@ -215,35 +221,56 @@ mod tests {
     }
 
     #[test]
+    fn arena_takes_its_size_from_the_map() {
+        let map: MapData =
+            r#"(name: "Wide", soft_block_chance: 0.0, layout: ["0________#_", "____1______"])"#
+                .parse()
+                .unwrap();
+        let arena = Arena::from_map(&map, &mut rand::rng());
+        assert_eq!(arena.size, IVec2::new(13, 4));
+        assert_eq!(arena.get(IVec2::new(10, 1)), Tile::HardBlock);
+        assert_eq!(arena.get(IVec2::new(11, 2)), Tile::Floor);
+        assert_eq!(arena.get(IVec2::new(12, 2)), Tile::HardBlock, "wall ring");
+        assert_eq!(
+            wrap_interior(IVec2::new(12, 2), arena.size),
+            IVec2::new(1, 2)
+        );
+        assert_eq!(
+            arena.center(),
+            cell_to_world(IVec2::new(6, 0)) + Vec2::new(0.0, -96.0)
+        );
+    }
+
+    #[test]
     fn density_extremes_and_guaranteed_blocks() {
-        let mut scheme = SchemeData {
-            spawns: [None; MAX_PLAYERS],
+        let mut map = MapData {
+            spawns: Vec::new(),
             ..default()
         };
-        scheme.cells[0][0] = SchemeCell::Soft;
-        scheme.cells[0][2] = SchemeCell::Empty;
+        map.cells[0][0] = MapCell::Soft;
+        map.cells[0][2] = MapCell::Empty;
 
-        scheme.density = 0;
-        let arena = Arena::from_scheme(&scheme, &mut rand::rng());
+        map.soft_block_chance = 0.0;
+        let arena = Arena::from_map(&map, &mut rand::rng());
         assert_eq!(arena.get(IVec2::new(1, 1)), Tile::SoftBlock);
         assert_eq!(arena.get(IVec2::new(2, 1)), Tile::Floor);
 
-        scheme.density = 100;
-        let arena = Arena::from_scheme(&scheme, &mut rand::rng());
+        map.soft_block_chance = 1.0;
+        let arena = Arena::from_map(&map, &mut rand::rng());
         assert_eq!(arena.get(IVec2::new(2, 1)), Tile::SoftBlock);
         assert_eq!(arena.get(IVec2::new(3, 1)), Tile::Floor);
 
-        scheme.explosive = 100;
-        let arena = Arena::from_scheme(&scheme, &mut rand::rng());
+        map.explosive_chance = 1.0;
+        let arena = Arena::from_map(&map, &mut rand::rng());
         assert_eq!(arena.get(IVec2::new(2, 1)), Tile::ExplosiveBlock);
     }
 
     fn open_arena() -> Arena {
-        let scheme = SchemeData {
-            density: 0,
+        let map = MapData {
+            soft_block_chance: 0.0,
             ..default()
         };
-        Arena::from_scheme(&scheme, &mut rand::rng())
+        Arena::from_map(&map, &mut rand::rng())
     }
 
     #[test]

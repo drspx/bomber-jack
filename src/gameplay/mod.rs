@@ -5,9 +5,9 @@ pub mod bots;
 pub mod grid;
 pub mod items;
 pub mod lobby;
+pub mod map;
 pub mod player;
 pub mod round;
-pub mod scheme;
 pub mod sprites;
 
 use bevy::camera::ScalingMode;
@@ -17,11 +17,11 @@ use crate::shared::*;
 use bots::Bot;
 use grid::Arena;
 use items::{Powerup, apply_powerup};
+use map::MapData;
 use player::{
     Human, KEY_BINDINGS, KeyBindings, PassableBombs, Player, PlayerInput, Remote, SimPos,
 };
 use round::{RoundState, Scoreboard};
-use scheme::SchemeData;
 use sprites::{ARENA_EXPLOSIVE, ARENA_FLOOR, ARENA_HARD, ARENA_SOFT, BomberAnim, SpriteAssets};
 
 /// Everything despawned on round reset.
@@ -91,7 +91,7 @@ impl Plugin for GameplayPlugin {
     fn build(&self, app: &mut App) {
         app.insert_resource(Time::<Fixed>::from_hz(FIXED_HZ))
             .init_state::<AppState>()
-            .insert_resource(load_scheme(&MatchSettings::default().map))
+            .insert_resource(load_map(&MatchSettings::default().map))
             .init_resource::<Arena>()
             .init_resource::<SpriteAssets>()
             .init_resource::<Seats>()
@@ -111,6 +111,7 @@ impl Plugin for GameplayPlugin {
             .add_systems(
                 Update,
                 (
+                    fit_camera,
                     player::gather_input,
                     player::sync_player_transforms,
                     sprites::animate_players,
@@ -161,38 +162,45 @@ impl Plugin for GameplayPlugin {
 }
 
 fn setup_camera(mut commands: Commands) {
-    commands.spawn((
-        Camera2d,
-        Projection::Orthographic(OrthographicProjection {
-            scaling_mode: ScalingMode::AutoMin {
-                min_width: GRID_WIDTH as f32 * TILE_SIZE,
-                min_height: GRID_HEIGHT as f32 * TILE_SIZE,
-            },
-            ..OrthographicProjection::default_2d()
-        }),
-    ));
+    commands.spawn(Camera2d);
 }
 
-/// Read a scheme from `assets/maps/`, falling back to the built-in Classic layout.
-pub fn load_scheme(map: &str) -> SchemeData {
+/// Zoom so the whole arena fits the window (`audio::shake_camera` keeps it centered).
+fn fit_camera(arena: Res<Arena>, mut cameras: Query<&mut Projection, With<Camera2d>>) {
+    if !arena.is_changed() || arena.size == IVec2::ZERO {
+        return;
+    }
+    let scaling_mode = ScalingMode::AutoMin {
+        min_width: arena.size.x as f32 * TILE_SIZE,
+        min_height: arena.size.y as f32 * TILE_SIZE,
+    };
+    for mut projection in &mut cameras {
+        if let Projection::Orthographic(ortho) = &mut *projection {
+            ortho.scaling_mode = scaling_mode;
+        }
+    }
+}
+
+/// Read a map from `assets/maps/`, falling back to the built-in Classic layout.
+pub fn load_map(file: &str) -> MapData {
     let full = bevy::asset::io::file::FileAssetReader::get_base_path()
         .join("assets")
         .join("maps")
-        .join(map);
-    let scheme = std::fs::read_to_string(&full)
+        .join(file);
+    let map = std::fs::read_to_string(&full)
         .map_err(|e| e.to_string())
-        .and_then(|text| text.parse::<SchemeData>());
-    match scheme {
-        Ok(scheme) => {
-            info!("Loaded scheme `{}` from {}", scheme.name, full.display());
-            scheme
+        .and_then(|text| text.parse::<MapData>());
+    match map {
+        Ok(map) => {
+            info!("Loaded map `{}` from {}", map.name, full.display());
+            map
         }
         Err(e) => {
             warn!(
-                "Failed to load {}: {e}; using built-in Classic scheme",
+                "Failed to load {}: {e}; using built-in Classic map",
                 full.display()
             );
-            SchemeData::default()
+            MapData::default()
         }
     }
 }
@@ -200,34 +208,31 @@ pub fn load_scheme(map: &str) -> SchemeData {
 /// Floor, pillar and soft-block sprites for the current arena (soft blocks are indexed for removal).
 pub fn spawn_arena(commands: &mut Commands, arena: &mut Arena, sprites: &SpriteAssets) {
     arena.soft_entities.clear();
-    for y in 0..GRID_HEIGHT {
-        for x in 0..GRID_WIDTH {
-            let cell = IVec2::new(x, y);
-            let pos = cell_to_world(cell);
-            let tile = arena.get(cell);
-            if tile != Tile::HardBlock {
-                commands.spawn((
-                    RoundEntity,
-                    sprites.tile(ARENA_FLOOR),
-                    Transform::from_translation(pos.extend(0.0)),
-                ));
-            }
-            let index = match tile {
-                Tile::Floor => continue,
-                Tile::HardBlock => ARENA_HARD,
-                Tile::SoftBlock => ARENA_SOFT,
-                Tile::ExplosiveBlock => ARENA_EXPLOSIVE,
-            };
-            let e = commands
-                .spawn((
-                    RoundEntity,
-                    sprites.tile(index),
-                    Transform::from_translation(pos.extend(1.0)),
-                ))
-                .id();
-            if tile.is_soft() {
-                arena.soft_entities.insert(cell, e);
-            }
+    for cell in arena.cells() {
+        let pos = cell_to_world(cell);
+        let tile = arena.get(cell);
+        if tile != Tile::HardBlock {
+            commands.spawn((
+                RoundEntity,
+                sprites.tile(ARENA_FLOOR),
+                Transform::from_translation(pos.extend(0.0)),
+            ));
+        }
+        let index = match tile {
+            Tile::Floor => continue,
+            Tile::HardBlock => ARENA_HARD,
+            Tile::SoftBlock => ARENA_SOFT,
+            Tile::ExplosiveBlock => ARENA_EXPLOSIVE,
+        };
+        let e = commands
+            .spawn((
+                RoundEntity,
+                sprites.tile(index),
+                Transform::from_translation(pos.extend(1.0)),
+            ))
+            .id();
+        if tile.is_soft() {
+            arena.soft_entities.insert(cell, e);
         }
     }
 }
@@ -249,23 +254,23 @@ pub fn spawn_player<'a>(
     ))
 }
 
-/// A simulated player at its scheme spawn, with born-with power-ups and its controller.
+/// A simulated player at its map spawn, with born-with power-ups and its controller.
 pub fn spawn_seat(
     commands: &mut Commands,
     sprites: &SpriteAssets,
-    scheme: &SchemeData,
+    map: &MapData,
     id: usize,
     seat: Seat,
 ) {
-    let Some(&spawn) = scheme.world_spawns().get(id) else {
-        warn!("Scheme has no spawn point for player {id}");
+    let Some(&spawn) = map.spawns.get(id) else {
+        warn!("Map has no spawn point for player {id}");
         return;
     };
     let mut rng = rand::rng();
     let mut player = Player::new(id);
-    for (kind, rule) in Powerup::ALL.into_iter().zip(&scheme.powerups) {
-        for _ in 0..rule.born_with {
-            apply_powerup(&mut player, kind, &scheme.powerups, &mut rng);
+    for (kind, rule) in Powerup::ALL.into_iter().zip(&map.powerups) {
+        for _ in 0..rule.start {
+            apply_powerup(&mut player, kind, &map.powerups, &mut rng);
         }
     }
     let mut e = spawn_player(commands, sprites, player, cell_to_world(spawn));
@@ -283,7 +288,7 @@ pub fn spawn_seat(
 fn start_round(
     mut commands: Commands,
     mut arena: ResMut<Arena>,
-    scheme: Res<SchemeData>,
+    map: Res<MapData>,
     mut sprites: ResMut<SpriteAssets>,
     seats: Res<Seats>,
     autopilot: Res<Autopilot>,
@@ -292,16 +297,16 @@ fn start_round(
     mut state: ResMut<RoundState>,
     mut score: ResMut<Scoreboard>,
 ) {
-    sprites.use_theme(&scheme.theme);
-    *arena = Arena::from_scheme(&scheme, &mut rand::rng());
+    sprites.use_theme(&map.theme);
+    *arena = Arena::from_map(&map, &mut rand::rng());
     spawn_arena(&mut commands, &mut arena, &sprites);
-    animal::spawn_animals(&mut commands, &sprites, &scheme);
+    animal::spawn_animals(&mut commands, &sprites, &map);
     for (id, &seat) in seats.0.iter().enumerate() {
         let seat = match seat {
             Seat::Human(keys) if autopilot.0 && keys == KEY_BINDINGS[0] => Seat::Bot,
             seat => seat,
         };
-        spawn_seat(&mut commands, &sprites, &scheme, id, seat);
+        spawn_seat(&mut commands, &sprites, &map, id, seat);
     }
     round.0 += 1;
     *state = RoundState::new(settings.round_secs);
@@ -313,7 +318,7 @@ pub fn restart_round(
     mut commands: Commands,
     round_entities: Query<Entity, With<RoundEntity>>,
     arena: ResMut<Arena>,
-    scheme: Res<SchemeData>,
+    map: Res<MapData>,
     sprites: ResMut<SpriteAssets>,
     seats: Res<Seats>,
     autopilot: Res<Autopilot>,
@@ -326,7 +331,7 @@ pub fn restart_round(
         commands.entity(e).despawn();
     }
     start_round(
-        commands, arena, scheme, sprites, seats, autopilot, settings, round, state, score,
+        commands, arena, map, sprites, seats, autopilot, settings, round, state, score,
     );
 }
 
@@ -336,7 +341,7 @@ fn begin_match(mut commands: Commands, settings: Res<MatchSettings>) {
         "Match start: {} · {} s rounds · sudden death {} · first to {}",
         settings.map, settings.round_secs, settings.sudden_death, settings.wins_needed
     );
-    commands.insert_resource(load_scheme(&settings.map));
+    commands.insert_resource(load_map(&settings.map));
     commands.insert_resource(Scoreboard::new(settings.wins_needed));
     commands.run_system_cached(restart_round);
 }

@@ -8,8 +8,8 @@ use super::RoundEntity;
 use super::audio::SfxQueue;
 use super::grid::{Arena, FlameCell, FlamePart, blast};
 use super::items::{Disease, roll_drop, spawn_item};
+use super::map::MapData;
 use super::player::{Dead, PassableBombs, Player, PlayerInput, SimPos, hitbox_cells};
-use super::scheme::SchemeData;
 use super::sprites::SpriteAssets;
 use crate::shared::*;
 
@@ -98,10 +98,10 @@ pub fn spawn_flame(commands: &mut Commands, sprites: &SpriteAssets, flame: Flame
     ));
 }
 
-/// Start a flight of `tiles` tiles from `from` toward `dir`.
-pub fn launch(from: IVec2, dir: Dir, tiles: u32) -> BombMotion {
+/// Start a flight of `tiles` tiles from `from` toward `dir`, in an arena of `size`.
+pub fn launch(from: IVec2, dir: Dir, tiles: u32, size: IVec2) -> BombMotion {
     BombMotion::Airborne {
-        to: wrap_interior(from + dir.grid_delta()),
+        to: wrap_interior(from + dir.grid_delta(), size),
         dir,
         seg: 0.0,
         left: tiles.saturating_sub(1),
@@ -155,6 +155,7 @@ pub fn fly_bomb(
     motion: BombMotion,
     segs: f32,
     jelly: bool,
+    size: IVec2,
     occupied: impl Fn(IVec2) -> bool,
     rng: &mut impl Rng,
 ) -> (Vec2, BombMotion) {
@@ -183,7 +184,7 @@ pub fn fly_bomb(
         } else {
             return (cell_to_world(to), BombMotion::Stationary);
         }
-        to = wrap_interior(to + dir.grid_delta());
+        to = wrap_interior(to + dir.grid_delta(), size);
     }
     let pos = cell_to_world(to) - dir.world_vec() * TILE_SIZE * (1.0 - seg);
     let motion = BombMotion::Airborne {
@@ -223,7 +224,7 @@ pub fn player_actions(
                 .find(|(_, b)| b.motion == BombMotion::Carried { by: e });
             if let Some((_, mut b)) = carried {
                 b.pos = cell_to_world(cell);
-                b.motion = launch(cell, player.facing, THROW_TILES);
+                b.motion = launch(cell, player.facing, THROW_TILES, arena.size);
                 sfx.push(Sfx::Throw);
             } else if let Some((_, mut b)) = bombs.iter_mut().find(
                 |(_, b)| matches!(b.motion, BombMotion::Sliding { kicker, .. } if kicker == e),
@@ -240,7 +241,7 @@ pub fn player_actions(
                 player.punch && b.is_stationary_at(cell + player.facing.grid_delta())
             }) {
                 let from = world_to_cell(b.pos);
-                b.motion = launch(from, player.facing, PUNCH_TILES);
+                b.motion = launch(from, player.facing, PUNCH_TILES, arena.size);
                 sfx.push(Sfx::Punch);
             } else if player.spooge && bombs.iter().any(|(_, b)| b.cell() == Some(cell)) {
                 spooge = true;
@@ -385,6 +386,7 @@ pub fn move_bombs(
                     bomb.motion,
                     AIR_SPEED_TILES * dt,
                     bomb.jelly,
+                    arena.size,
                     occupied,
                     &mut rng,
                 );
@@ -431,7 +433,7 @@ pub fn tick_bombs(time: Res<Time>, mut bombs: Query<&mut Bomb>) {
 pub fn detonate_bombs(
     mut commands: Commands,
     mut arena: ResMut<Arena>,
-    scheme: Res<SchemeData>,
+    map: Res<MapData>,
     sprites: Res<SpriteAssets>,
     bombs: Query<(Entity, &Bomb)>,
 ) {
@@ -454,7 +456,7 @@ pub fn detonate_bombs(
         if let Some(e) = arena.soft_entities.remove(&cell) {
             commands.entity(e).despawn();
         }
-        if let Some(kind) = roll_drop(&scheme.powerups, &mut rng) {
+        if let Some(kind) = roll_drop(&map.powerups, &mut rng) {
             spawn_item(&mut commands, &sprites, cell, kind);
         }
     }
@@ -480,6 +482,7 @@ mod tests {
     use rand::SeedableRng;
     use rand::rngs::StdRng;
 
+    const CLASSIC: IVec2 = IVec2::new(17, 13);
     const START: IVec2 = IVec2::new(3, 3);
 
     fn wall_at(x: i32) -> impl Fn(IVec2) -> bool {
@@ -535,7 +538,14 @@ mod tests {
         let mut m = motion;
         for tick in 1..1000 {
             let pos;
-            (pos, m) = fly_bomb(m, AIR_SPEED_TILES / 60.0, false, &occupied, &mut rng);
+            (pos, m) = fly_bomb(
+                m,
+                AIR_SPEED_TILES / 60.0,
+                false,
+                CLASSIC,
+                &occupied,
+                &mut rng,
+            );
             if m == BombMotion::Stationary {
                 return (pos, m, tick);
             }
@@ -545,7 +555,7 @@ mod tests {
 
     #[test]
     fn punched_bomb_lands_three_tiles_ahead() {
-        let (pos, _, ticks) = fly(launch(START, Dir::Right, PUNCH_TILES), |_| false);
+        let (pos, _, ticks) = fly(launch(START, Dir::Right, PUNCH_TILES, CLASSIC), |_| false);
         assert_eq!(pos, cell_to_world(START + IVec2::new(3, 0)));
         assert_eq!(ticks, (3.0 * 60.0 / AIR_SPEED_TILES).round() as u32);
     }
@@ -553,15 +563,16 @@ mod tests {
     #[test]
     fn airborne_bomb_bounces_over_occupied_tiles() {
         let occupied = |c: IVec2| c == IVec2::new(7, 3) || c == IVec2::new(8, 3);
-        let (pos, _, _) = fly(launch(START, Dir::Right, THROW_TILES), occupied);
+        let (pos, _, _) = fly(launch(START, Dir::Right, THROW_TILES, CLASSIC), occupied);
         assert_eq!(pos, cell_to_world(IVec2::new(9, 3)));
     }
 
     #[test]
     fn thrown_bomb_wraps_around_the_arena() {
-        let (pos, _, _) = fly(launch(IVec2::new(14, 3), Dir::Right, THROW_TILES), |_| {
-            false
-        });
+        let (pos, _, _) = fly(
+            launch(IVec2::new(14, 3), Dir::Right, THROW_TILES, CLASSIC),
+            |_| false,
+        );
         // 15 -> 1 -> 2 -> 3 after wrapping off the right edge.
         assert_eq!(pos, cell_to_world(IVec2::new(3, 3)));
     }
@@ -583,7 +594,7 @@ mod tests {
             by: Entity::PLACEHOLDER,
         };
         assert_eq!(b.cell(), None);
-        b.motion = launch(START, Dir::Up, 3);
+        b.motion = launch(START, Dir::Up, 3, CLASSIC);
         assert_eq!(b.cell(), None);
         assert!(b.height() == 0.0);
     }

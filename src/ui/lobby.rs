@@ -65,7 +65,7 @@ fn rebuild_lobby(
     let settings_rows = [
         (
             "Map",
-            s.map.trim_end_matches(".sch").to_string(),
+            s.map.trim_end_matches(".ron").to_string(),
             Setting::Map,
         ),
         (

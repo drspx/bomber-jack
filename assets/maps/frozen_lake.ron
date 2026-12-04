@@ -1,0 +1,23 @@
+// Frozen Lake: an icy rink with an open middle
+// Everyone starts with Kick: send bombs sliding across the ice.
+(
+    name: "Frozen Lake",
+    theme: "ice",
+    soft_block_chance: 0.7,
+    powerups: {
+        Kick: (start: 1),
+    },
+    layout: [
+        "0.....4.......2",
+        ".#.#.#.#.#.#.#.",
+        "...............",
+        ".#..#_____#..#.",
+        "...#_______#...",
+        "6#.#_8_#_9_#.#7",
+        "...#_______#...",
+        ".#..#_____#..#.",
+        "...............",
+        ".#.#.#.#.#.#.#.",
+        "3.......5.....1",
+    ],
+)

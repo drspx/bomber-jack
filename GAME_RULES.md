@@ -3,10 +3,10 @@
 
 ## 1. Arena & Grid Rules
 
-- **Playable Inner Grid:** `15 columns x 11 rows` (resulting in `17 columns x 13 rows` total when including the 1-tile outer border walls).
+- **Playable Inner Grid:** set by the map; Classic is `15 columns x 11 rows` (resulting in `17 columns x 13 rows` total when including the 1-tile outer border walls).
 - **Layout Pattern:** Outer border is all Solid Pillars (`HardBlock`). Interior even coordinates `(2,2), (4,2)...` are Solid Pillars.
 - **Spawn Protection:** The 3 tiles forming an L-shape around every player spawn point (`0..9`) MUST remain empty floor at match start so players cannot trap themselves on frame 1.
-- **Soft Blocks:** Randomly fill ~70% of remaining non-protected floor tiles (or load exact layouts from `.SCH` scheme files).
+- **Soft Blocks:** Randomly fill ~70% of remaining non-protected floor tiles (or load exact layouts from map files, see `MAPS.md`).
 
 ## 2. Movement & Collision ("Game Feel")
 
@@ -23,7 +23,7 @@
 - **Propagation:** Expands outward in 4 cardinal directions up to `flame_range` tiles:
   - **Stops immediately** upon hitting a Solid Pillar (`HardBlock`).
   - **Destroys and stops** upon hitting a Soft Block (`SoftBlock`) — does NOT pierce through to blocks behind it.
-  - **Explosive blocks** (Bomber Jack extension, maps with `-E`): soft blocks that explode with range `2` when destroyed, which can chain into other explosive blocks.
+  - **Explosive blocks** (Bomber Jack extension, maps with `explosive_chance`): soft blocks that explode with range `2` when destroyed, which can chain into other explosive blocks.
   - **Destroys** uncollected power-ups lying on the floor (unless configured as indestructible in match rules).
   - **Triggers** any other bomb hit by the flame after a `0.05s` chain-reaction delay.
 - **Sudden Death (Hurry Up):** At `60 seconds` remaining in a match, Solid Pillars drop from the sky in a spiral inward from the outer edges, crushing anything in their path.
@@ -61,18 +61,18 @@ When a Soft Block is destroyed, it has a `35%` chance to spawn an item based on 
 - **Short Fuse:** Bombs detonate in `1.0` second instead of `2.0` seconds.
 - **Short Flame:** Locks explosion radius to `1` tile (ignored if player has *Golden Boy*).
 
-## 6. Dogs (Bomber Jack extension, maps with `-D` spawns)
+## 6. Dogs (Bomber Jack extension, `d` in a map layout)
 
 - Dogs trot tile to tile at `3.0` tiles/sec. They chase the nearest player within `5` tiles (Manhattan) who isn't recovering from a bite; otherwise they wander.
 - **Bite:** a dog within `36 px` of a player stuns them for `2.0` s (no moving, bombing or actions). The player then can't be bitten for another `1.0` s, and the dog waits `3.0` s before biting again.
 - Grounded bombs and blocks stop dogs; a dog whose next tile gets blocked turns around, so bombs on both sides pen it in.
 - Flames kill dogs (same hit box as players), and so does a Sudden Death wall landing on them. Dogs don't count toward the win.
 
-## 6a. Lions and Gorillas (Bomber Jack extension, maps with `-L` / `-G` spawns)
+## 6a. Lions and Gorillas (Bomber Jack extension, `l` / `g` in a map layout)
 
 - Lions and gorillas follow the dog rules above (chase, wander, blocked by bombs, killed by flames or a Sudden Death wall, don't count toward the win), with these differences:
-- **Lion** (`-L`): trots at `3.25` tiles/sec and smells players within `6` tiles. A lion within `36 px` of a player **kills** them (it hunts stunned players too), then eats for `1.5` s and waits `4.0` s before its next kill.
-- **Gorilla** (`-G`): lumbers at `2.5` tiles/sec, chasing within `5` tiles. It can **jump onto soft blocks**, walk across them and jump back down (bombs, pillars and other blocks still stop it). A gorilla within `56 px` **punches** a player: a `2.0` s stun with the same `1.0` s grace as a dog bite, then a `3.0` s cooldown. A flame that destroys the block a gorilla stands on kills the gorilla.
+- **Lion**: trots at `3.25` tiles/sec and smells players within `6` tiles. A lion within `36 px` of a player **kills** them (it hunts stunned players too), then eats for `1.5` s and waits `4.0` s before its next kill.
+- **Gorilla**: lumbers at `2.5` tiles/sec, chasing within `5` tiles. It can **jump onto soft blocks**, walk across them and jump back down (bombs, pillars and other blocks still stop it). A gorilla within `56 px` **punches** a player: a `2.0` s stun with the same `1.0` s grace as a dog bite, then a `3.0` s cooldown. A flame that destroys the block a gorilla stands on kills the gorilla.
 
 ## 7. Win Conditions
 

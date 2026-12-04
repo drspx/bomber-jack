@@ -159,8 +159,8 @@ pub fn bot_think(
                 .or_else(|| {
                     if bot.wander.is_none_or(|w| w == cell) {
                         let w = IVec2::new(
-                            rng.random_range(1..GRID_WIDTH - 1),
-                            rng.random_range(1..GRID_HEIGHT - 1),
+                            rng.random_range(1..arena.size.x - 1),
+                            rng.random_range(1..arena.size.y - 1),
                         );
                         bot.wander = Some(w);
                     }
@@ -183,7 +183,8 @@ mod tests {
     #[test]
     fn bfs_finds_first_step_around_walls() {
         // Wall column at x=4 except a gap at y=5.
-        let walkable = |c: IVec2| in_bounds(c) && (c.x != 4 || c.y == 5);
+        let walkable =
+            |c: IVec2| (0..17).contains(&c.x) && (0..13).contains(&c.y) && (c.x != 4 || c.y == 5);
         let step = first_step(IVec2::new(3, 3), walkable, |c| c == IVec2::new(6, 3));
         assert_eq!(step, Some(IVec2::new(3, 4)));
         assert_eq!(
