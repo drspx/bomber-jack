@@ -1,6 +1,7 @@
 pub mod audio;
 pub mod bomb;
 pub mod bots;
+pub mod dog;
 pub mod grid;
 pub mod items;
 pub mod lobby;
@@ -39,11 +40,11 @@ pub enum Seat {
 pub struct Seats(pub Vec<Seat>);
 
 impl Default for Seats {
-    /// Local mode: the shared-keyboard players (see `player::KEY_BINDINGS`), then 2 bots.
+    /// Local mode: P1 on the keyboard (see `player::KEY_BINDINGS`), then 3 bots.
     fn default() -> Self {
         Self(vec![
             Seat::Human(KEY_BINDINGS[0]),
-            Seat::Human(KEY_BINDINGS[1]),
+            Seat::Bot,
             Seat::Bot,
             Seat::Bot,
         ])
@@ -115,6 +116,7 @@ impl Plugin for GameplayPlugin {
                     sprites::animate_players,
                     sprites::animate_bombs,
                     sprites::animate_flames,
+                    dog::animate_dogs,
                     round::animate_walls,
                     reset_round_on_key
                         .run_if(in_state(AppState::Match))
@@ -130,6 +132,8 @@ impl Plugin for GameplayPlugin {
                         bots::bot_think,
                         bomb::player_actions,
                         player::move_players,
+                        dog::move_dogs,
+                        dog::dog_bites,
                         bomb::kick_bombs,
                         player::update_passable_bombs,
                         bomb::move_bombs,
@@ -145,6 +149,7 @@ impl Plugin for GameplayPlugin {
                         items::tick_diseases,
                         items::spread_diseases,
                         player::kill_players_in_flames,
+                        dog::kill_dogs_in_flames,
                     )
                         .chain(),
                     round::tick_round,
@@ -278,7 +283,7 @@ fn start_round(
     mut commands: Commands,
     mut arena: ResMut<Arena>,
     scheme: Res<SchemeData>,
-    sprites: Res<SpriteAssets>,
+    mut sprites: ResMut<SpriteAssets>,
     seats: Res<Seats>,
     autopilot: Res<Autopilot>,
     settings: Res<MatchSettings>,
@@ -286,8 +291,10 @@ fn start_round(
     mut state: ResMut<RoundState>,
     mut score: ResMut<Scoreboard>,
 ) {
+    sprites.use_theme(&scheme.theme);
     *arena = Arena::from_scheme(&scheme, &mut rand::rng());
     spawn_arena(&mut commands, &mut arena, &sprites);
+    dog::spawn_dogs(&mut commands, &sprites, &scheme);
     for (id, &seat) in seats.0.iter().enumerate() {
         let seat = match seat {
             Seat::Human(keys) if autopilot.0 && keys == KEY_BINDINGS[0] => Seat::Bot,
@@ -306,7 +313,7 @@ pub fn restart_round(
     round_entities: Query<Entity, With<RoundEntity>>,
     arena: ResMut<Arena>,
     scheme: Res<SchemeData>,
-    sprites: Res<SpriteAssets>,
+    sprites: ResMut<SpriteAssets>,
     seats: Res<Seats>,
     autopilot: Res<Autopilot>,
     settings: Res<MatchSettings>,

@@ -41,7 +41,18 @@ Extra flags: `--autopilot` (bot drives your player), `--round-secs N`, `--wins N
 | Player 1 | Arrows | Space | Enter |
 | Player 2 | WASD | Left Shift | Tab |
 
-In the lobby, Enter toggles ready and Esc leaves.
+In the lobby, Enter toggles ready and Esc leaves. Local games are single-player by default (P1 plus bots); Player 2 joins or leaves by pressing Left Shift in the lobby and is never needed for the countdown.
+
+## Maps
+
+Pick a map in the lobby. All `.sch` files in `assets/maps/` are listed:
+
+- **Classic Arena**: the original pillar grid.
+- **Dog Park**: open lawn with two dogs that chase and bite (2 s stun). Block them with bombs or blow them up.
+- **Frozen Lake**: ice rink with an open middle; everyone starts with Kick.
+- **Lava Forge**: tight furnace corridors; everyone starts with an extra Flame.
+
+See [`SCH_PARSER_SPEC.md`](SCH_PARSER_SPEC.md) for the format, including the `-T` tileset and `-D` dog commands.
 
 ## Development
 

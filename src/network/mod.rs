@@ -155,13 +155,10 @@ impl Plugin for NetworkPlugin {
     }
 }
 
-/// Start a local game: both shared-keyboard players, bots for the rest.
+/// Start a local game: P1 on the keyboard, bots for the rest (P2 can opt in from the lobby).
 pub fn start_local(commands: &mut Commands) {
     commands.insert_resource(Role::Local);
-    commands.insert_resource(Seats(vec![
-        Seat::Human(KEY_BINDINGS[0]),
-        Seat::Human(KEY_BINDINGS[1]),
-    ]));
+    commands.insert_resource(Seats(vec![Seat::Human(KEY_BINDINGS[0])]));
     commands.insert_resource(MySlot(Some(0)));
     commands.insert_resource(SessionLabel("local game".into()));
     commands.set_state(AppState::Lobby);

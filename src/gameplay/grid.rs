@@ -40,7 +40,8 @@ impl Arena {
     }
 
     /// Build the 17x13 world grid from a scheme: wrap the 15x11 interior in hard walls,
-    /// roll `.` cells against the scheme density, then clear every spawn and its open neighbours.
+    /// roll `.` cells against the scheme density, then clear every player/dog spawn and its open
+    /// neighbours.
     pub fn from_scheme(scheme: &SchemeData, rng: &mut impl Rng) -> Self {
         let mut arena = Arena::default();
         let density = f64::from(scheme.density) / 100.0;
@@ -56,7 +57,7 @@ impl Arena {
                 arena.set(cell, tile);
             }
         }
-        for spawn in scheme.world_spawns() {
+        for spawn in scheme.world_spawns().into_iter().chain(scheme.world_dogs()) {
             for cell in spawn_protection(spawn) {
                 if arena.get(cell) != Tile::HardBlock {
                     arena.set(cell, Tile::Floor);

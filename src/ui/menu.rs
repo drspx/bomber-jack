@@ -240,7 +240,7 @@ fn rebuild_menu(
             });
             button(root, "Local game", UiAction::Local, true);
             root.spawn(text(
-                "P1 Arrows/Space/Enter · P2 WASD/LShift/Tab · bots fill the rest",
+                "P1: Arrows + Space + Enter  |  P2: WASD + LShift + Tab (press LShift in the lobby to join)",
                 15.0,
                 DIM,
             ));

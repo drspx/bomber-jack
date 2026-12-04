@@ -16,6 +16,7 @@ use rand::RngExt;
 use crate::gameplay::audio::SfxQueue;
 use crate::gameplay::bomb::{self, Bomb, BombMotion, spawn_flame};
 use crate::gameplay::bots::{self, Bot};
+use crate::gameplay::dog::{Dog, spawn_dog};
 use crate::gameplay::grid::{Arena, FlameCell};
 use crate::gameplay::items::{Diseases, Item, Powerup, spawn_item};
 use crate::gameplay::lobby::{MySlot, ToggleReady};
@@ -84,7 +85,7 @@ pub fn connect(commands: &mut Commands, addr: SocketAddr, autopilot: bool) -> Re
     commands.insert_resource(Role::Client);
     commands.insert_resource(MySlot(None));
     commands.insert_resource(SessionLabel(format!("client of {addr}")));
-    commands.insert_resource(MenuStatus(format!("Connecting to {addr}…")));
+    commands.insert_resource(MenuStatus(format!("Connecting to {addr}...")));
     if !autopilot {
         commands.spawn((
             Human {
@@ -276,7 +277,7 @@ fn apply_event(
     mut commands: Commands,
     mut state: ResMut<ClientState>,
     mut arena: ResMut<Arena>,
-    sprites: Res<SpriteAssets>,
+    mut sprites: ResMut<SpriteAssets>,
     round_entities: Query<Entity, With<RoundEntity>>,
     players: Query<(Entity, &Player)>,
     net: Query<(Entity, &NetId)>,
@@ -329,6 +330,7 @@ fn apply_event(
         ServerMessage::Sfx(list) => sfx.play.extend(list),
         ServerMessage::RoundStart {
             round,
+            theme,
             tiles,
             items,
             bombs,
@@ -344,6 +346,7 @@ fn apply_event(
                 let i = i as i32;
                 arena.set(IVec2::new(i % GRID_WIDTH, i / GRID_WIDTH), tile);
             }
+            sprites.use_theme(&theme);
             spawn_arena(&mut commands, &mut arena, &sprites);
             for item in &items {
                 spawn_net_item(&mut commands, &sprites, item);
@@ -402,6 +405,7 @@ pub fn apply_snapshot(
     sprites: Res<SpriteAssets>,
     mut players: Query<(&mut Player, &mut SimPos, Has<Dead>, Entity)>,
     mut bombs: Query<(&NetId, &mut Bomb)>,
+    mut dogs: Query<&mut Dog>,
     mut round: ResMut<RoundState>,
 ) {
     for (_, mut pos, ..) in &mut players {
@@ -410,6 +414,9 @@ pub fn apply_snapshot(
     for (_, mut b) in &mut bombs {
         b.prev = b.pos;
     }
+    for mut d in &mut dogs {
+        d.prev = d.pos;
+    }
     let Some(snap) = state.next_snapshot() else {
         return;
     };
@@ -417,6 +424,12 @@ pub fn apply_snapshot(
     for np in &snap.players {
         let pos = vec(np.pos);
         let diseases = Diseases::from_mask(np.diseases);
+        // Only `stunned()` matters for rendering.
+        let stun = if np.stunned {
+            BITE_STUN_SECS + STUN_GRACE_SECS
+        } else {
+            0.0
+        };
         match players
             .iter_mut()
             .find(|(p, ..)| p.id == usize::from(np.id))
@@ -425,6 +438,7 @@ pub fn apply_snapshot(
                 sim.cur = pos;
                 p.facing = np.facing;
                 p.diseases = diseases;
+                p.stun = stun;
                 // Death is sticky: a late snapshot can't revive anyone.
                 if !np.alive && !dead {
                     commands.entity(e).insert(Dead);
@@ -434,6 +448,7 @@ pub fn apply_snapshot(
                 let mut player = Player::new(np.id.into());
                 player.facing = np.facing;
                 player.diseases = diseases;
+                player.stun = stun;
                 let mut e = spawn_player(&mut commands, &sprites, player, pos);
                 if !np.alive {
                     e.insert(Dead);
@@ -441,6 +456,24 @@ pub fn apply_snapshot(
                 if state.autopilot && state.slot == Some(np.id) {
                     e.insert((Bot::default(), PlayerInput::default()));
                 }
+            }
+        }
+    }
+    for nd in &snap.dogs {
+        let apply = |d: &mut Dog| {
+            d.pos = vec(nd.pos);
+            d.facing = nd.facing;
+            // Death is sticky, like players.
+            d.alive &= nd.alive;
+            d.bite = if nd.biting { DOG_BITE_POSE_SECS } else { 0.0 };
+        };
+        match dogs.iter_mut().find(|d| d.id == nd.id) {
+            Some(mut d) => apply(&mut d),
+            None => {
+                let mut dog = Dog::new(nd.id, world_to_cell(vec(nd.pos)));
+                apply(&mut dog);
+                dog.prev = dog.pos;
+                spawn_dog(&mut commands, &sprites, dog);
             }
         }
     }
@@ -506,6 +539,7 @@ mod tests {
             time_left: 0.0,
             players,
             bombs: Vec::new(),
+            dogs: Vec::new(),
         }
     }
 
@@ -568,6 +602,9 @@ mod tests {
         let mut world = World::new();
         world.insert_resource(SpriteAssets {
             arena: default(),
+            themes: default(),
+            dog: default(),
+            dog_layout: default(),
             arena_layout: default(),
             bomber: default(),
             bomber_layout: default(),
@@ -591,6 +628,7 @@ mod tests {
             facing: Dir::Right,
             alive,
             diseases: 0,
+            stunned: false,
         }
     }
 

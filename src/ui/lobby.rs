@@ -31,12 +31,13 @@ fn lobby_keys(mut commands: Commands, keys: Res<ButtonInput<KeyCode>>) {
     }
 }
 
-fn kind_label(kind: SeatKind, role: Role) -> &'static str {
+fn kind_label(kind: SeatKind, role: Role, slot: u8) -> &'static str {
     match (kind, role) {
         (SeatKind::Host, Role::Local) => "Player 1 (keyboard)",
         (SeatKind::Host, _) => "Host",
         (SeatKind::Keyboard, _) => "Player 2 (keyboard)",
         (SeatKind::Remote, _) => "Network player",
+        (SeatKind::Bot, Role::Local) if slot == 1 => "Bot (P2: press LShift to join)",
         (SeatKind::Bot, _) => "Bot",
     }
 }
@@ -152,8 +153,8 @@ fn rebuild_lobby(
                                 text(
                                     format!(
                                         "{}{}",
-                                        kind_label(r.kind, *role),
-                                        if you { " — you" } else { "" }
+                                        kind_label(r.kind, *role, r.slot),
+                                        if you { " (you)" } else { "" }
                                     ),
                                     18.0,
                                     if you { ACCENT } else { TEXT },
@@ -164,7 +165,8 @@ fn rebuild_lobby(
                                 },
                             ));
                             let (mark, color) = match (r.kind, r.ready) {
-                                (SeatKind::Bot | SeatKind::Keyboard, _) => ("", DIM),
+                                (SeatKind::Bot, _) => ("", DIM),
+                                (SeatKind::Keyboard, _) => ("JOINED", GOOD),
                                 (_, true) => ("READY", GOOD),
                                 (_, false) => ("not ready", BAD),
                             };
@@ -209,10 +211,13 @@ fn rebuild_lobby(
             });
 
             let status = match (info.countdown, my_ready) {
-                (Some(n), _) => format!("Starting in {n}…"),
+                (Some(n), _) => format!("Starting in {n}..."),
+                (None, Some(false)) if *role == Role::Local => {
+                    "Press Enter (or Ready) to start - P2 can join with Left Shift".into()
+                }
                 (None, Some(false)) => "Press Ready (or Enter) when you are set".into(),
-                (None, Some(true)) => "Waiting for the other players to ready up…".into(),
-                (None, None) => "Joining…".into(),
+                (None, Some(true)) => "Waiting for the other players to ready up...".into(),
+                (None, None) => "Joining...".into(),
             };
             root.spawn(text(
                 status,

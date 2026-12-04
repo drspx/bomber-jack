@@ -44,6 +44,17 @@ pub const HYPER_SPEED_TILES: f32 = 11.0;
 pub const SLOTH_SPEED_TILES: f32 = 2.0;
 pub const SHORT_FUSE_SECS: f32 = 1.0;
 
+/// Dog hazard (maps with `-D` spawns).
+pub const DOG_SPEED_TILES: f32 = 3.0;
+/// Dogs chase players within this many tiles (Manhattan); otherwise they wander.
+pub const DOG_SCENT_TILES: i32 = 5;
+pub const DOG_BITE_REACH: f32 = 36.0;
+pub const DOG_BITE_COOLDOWN_SECS: f32 = 3.0;
+pub const DOG_BITE_POSE_SECS: f32 = 0.4;
+pub const BITE_STUN_SECS: f32 = 2.0;
+/// After a stun wears off the player can't be bitten again for this long.
+pub const STUN_GRACE_SECS: f32 = 1.0;
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Default, Serialize, Deserialize)]
 pub enum Tile {
     #[default]
@@ -126,7 +137,7 @@ pub fn world_to_cell(pos: Vec2) -> IVec2 {
 // other `ServerMessage` on `DefaultChannel::ReliableOrdered`.
 // ---------------------------------------------------------------------------------------------
 
-pub const PROTOCOL_ID: u64 = 0xA70B_0005;
+pub const PROTOCOL_ID: u64 = 0xA70B_0006;
 pub const DEFAULT_PORT: u16 = 5000;
 
 pub type NetCell = [i8; 2];
@@ -175,6 +186,17 @@ pub struct NetPlayer {
     pub alive: bool,
     /// `Diseases` bit mask (drives the green flash).
     pub diseases: u8,
+    /// Bitten by a dog and can't move (drives the wobble).
+    pub stunned: bool,
+}
+
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
+pub struct NetDog {
+    pub id: u8,
+    pub pos: NetPos,
+    pub facing: Dir,
+    pub alive: bool,
+    pub biting: bool,
 }
 
 #[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
@@ -209,6 +231,7 @@ pub struct Snapshot {
     pub time_left: f32,
     pub players: Vec<NetPlayer>,
     pub bombs: Vec<NetBomb>,
+    pub dogs: Vec<NetDog>,
 }
 
 /// Client -> server lobby actions, on `DefaultChannel::ReliableOrdered`.
@@ -283,6 +306,8 @@ pub enum Sfx {
     Disease,
     WallDrop,
     HurryUp,
+    Bite,
+    Yelp,
 }
 
 #[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
@@ -294,6 +319,8 @@ pub enum ServerMessage {
     /// Full state: on every round start and to late joiners. `tiles` is row-major 17x13.
     RoundStart {
         round: u32,
+        /// Arena tileset (`SchemeData::theme`).
+        theme: String,
         tiles: Vec<Tile>,
         items: Vec<NetItem>,
         bombs: Vec<BombSpawn>,
@@ -368,6 +395,7 @@ mod tests {
             ServerMessage::Welcome { slot: 9 },
             ServerMessage::RoundStart {
                 round: 2,
+                theme: "park".into(),
                 tiles: vec![Tile::HardBlock, Tile::SoftBlock, Tile::Floor],
                 items: vec![NetItem {
                     id: u64::MAX,
@@ -419,7 +447,7 @@ mod tests {
                 ..default()
             }),
             ServerMessage::WallDropped([15, 11]),
-            ServerMessage::Sfx(vec![Sfx::Kick, Sfx::HurryUp, Sfx::WallDrop]),
+            ServerMessage::Sfx(vec![Sfx::Kick, Sfx::HurryUp, Sfx::WallDrop, Sfx::Bite]),
             ServerMessage::Snapshot(Snapshot {
                 round: 1,
                 tick: 99,
@@ -430,6 +458,14 @@ mod tests {
                     facing: Dir::Up,
                     alive: false,
                     diseases: 0b101,
+                    stunned: true,
+                }],
+                dogs: vec![NetDog {
+                    id: 1,
+                    pos: [64.0, -32.0],
+                    facing: Dir::Left,
+                    alive: true,
+                    biting: true,
                 }],
                 bombs: vec![NetBomb {
                     id: 42,

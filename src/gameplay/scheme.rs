@@ -61,6 +61,10 @@ pub struct SchemeData {
     pub cells: [[SchemeCell; SCHEME_COLS]; SCHEME_ROWS],
     pub spawns: [Option<SchemeSpawn>; MAX_PLAYERS],
     pub powerups: [PowerupRule; POWERUP_KINDS],
+    /// Arena tileset name (`assets/sprites/arena_<theme>.png`), from `-T`.
+    pub theme: String,
+    /// Dog spawn points in interior coordinates, from `-D`.
+    pub dogs: Vec<IVec2>,
 }
 
 impl Default for SchemeData {
@@ -97,6 +101,8 @@ impl Default for SchemeData {
                 weight,
                 ..default()
             }),
+            theme: "classic".into(),
+            dogs: Vec::new(),
         }
     }
 }
@@ -120,6 +126,8 @@ impl FromStr for SchemeData {
             cells: [[SchemeCell::Empty; SCHEME_COLS]; SCHEME_ROWS],
             spawns: [None; MAX_PLAYERS],
             powerups: [PowerupRule::default(); POWERUP_KINDS],
+            theme: "classic".into(),
+            dogs: Vec::new(),
         };
         let mut rows_seen = [false; SCHEME_ROWS];
 
@@ -202,6 +210,25 @@ impl FromStr for SchemeData {
                     }
                     scheme.spawns[id] = Some(SchemeSpawn { x, y, team });
                 }
+                "-T" => {
+                    let theme = parts.get(1).map_or("", |t| t.trim());
+                    if theme.is_empty()
+                        || !theme.chars().all(|c| c.is_ascii_alphanumeric() || c == '_')
+                    {
+                        return Err(err(format!("invalid theme `{theme}`")));
+                    }
+                    scheme.theme = theme.to_ascii_lowercase();
+                }
+                "-D" => {
+                    let x: i32 = field(&parts, 1, "dog x").map_err(err)?;
+                    let y: i32 = field(&parts, 2, "dog y").map_err(err)?;
+                    if !(0..SCHEME_COLS as i32).contains(&x)
+                        || !(0..SCHEME_ROWS as i32).contains(&y)
+                    {
+                        return Err(err(format!("dog ({x},{y}) out of range")));
+                    }
+                    scheme.dogs.push(IVec2::new(x, y));
+                }
                 "-P" => {
                     let id: usize = field(&parts, 1, "powerup id").map_err(err)?;
                     if id >= POWERUP_KINDS {
@@ -238,6 +265,11 @@ impl SchemeData {
             .map(|s| IVec2::new(s.x + 1, s.y + 1))
             .collect()
     }
+
+    /// Dog spawn cells in world-grid coordinates.
+    pub fn world_dogs(&self) -> Vec<IVec2> {
+        self.dogs.iter().map(|d| d + IVec2::ONE).collect()
+    }
 }
 
 #[cfg(test)]
@@ -265,9 +297,11 @@ mod tests {
         for row in 1..SCHEME_ROWS {
             src.push_str(&format!("-R,{row},{}\n", " ".repeat(SCHEME_COLS)));
         }
-        src.push_str("-S,3,4,5,1\n-P,7,1,2,1,9\n");
+        src.push_str("-S,3,4,5,1\n-P,7,1,2,1,9\n-T,Park\n-D,2,3\n-D,14,10\n");
         let s: SchemeData = src.parse().unwrap();
         assert_eq!(s.name, "Test, with comma");
+        assert_eq!(s.theme, "park");
+        assert_eq!(s.world_dogs(), vec![IVec2::new(3, 4), IVec2::new(15, 11)]);
         assert_eq!(
             s.cells[0][..5],
             [
@@ -312,5 +346,50 @@ mod tests {
         assert!(bad_cell.parse::<SchemeData>().is_err());
         let bad_spawn = CLASSIC.replace("-S,0,0,0,0", "-S,0,15,0,0");
         assert!(bad_spawn.parse::<SchemeData>().is_err());
+        assert!(format!("{CLASSIC}-D,15,0\n").parse::<SchemeData>().is_err());
+        assert!(format!("{CLASSIC}-T,../x\n").parse::<SchemeData>().is_err());
+    }
+
+    /// Every shipped map parses, uses a known tileset, and has all spawns (players and dogs) on
+    /// open ground that's connected, so nobody starts walled off.
+    #[test]
+    fn shipped_maps_are_playable() {
+        use super::super::grid::Arena;
+        use super::super::sprites::THEMES;
+        use crate::shared::{Dir, Tile};
+        let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("assets/maps");
+        let mut seen = 0;
+        for entry in std::fs::read_dir(dir).unwrap() {
+            let path = entry.unwrap().path();
+            if path.extension().is_none_or(|e| e != "sch") {
+                continue;
+            }
+            seen += 1;
+            let name = path.display();
+            let scheme: SchemeData = std::fs::read_to_string(&path).unwrap().parse().unwrap();
+            assert!(THEMES.contains(&scheme.theme.as_str()), "{name}: theme");
+            assert_eq!(scheme.world_spawns().len(), MAX_PLAYERS, "{name}: spawns");
+            let arena = Arena::from_scheme(&scheme, &mut rand::rng());
+            let starts: Vec<IVec2> = scheme
+                .world_spawns()
+                .into_iter()
+                .chain(scheme.world_dogs())
+                .collect();
+            let mut reached = std::collections::HashSet::from([starts[0]]);
+            let mut stack = vec![starts[0]];
+            while let Some(c) = stack.pop() {
+                for d in Dir::ALL {
+                    let n = c + d.grid_delta();
+                    if arena.get(n) != Tile::HardBlock && reached.insert(n) {
+                        stack.push(n);
+                    }
+                }
+            }
+            for s in starts {
+                assert_eq!(arena.get(s), Tile::Floor, "{name}: start {s} blocked");
+                assert!(reached.contains(&s), "{name}: start {s} unreachable");
+            }
+        }
+        assert!(seen >= 4, "expected the new maps too, found {seen}");
     }
 }

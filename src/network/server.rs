@@ -16,6 +16,7 @@ use bevy_renet::{RenetServer, RenetServerEvent, RenetServerPlugin};
 use crate::gameplay::audio::SfxQueue;
 use crate::gameplay::bomb::{Bomb, BombMotion, Flame};
 use crate::gameplay::bots::Bot;
+use crate::gameplay::dog::Dog;
 use crate::gameplay::grid::Arena;
 use crate::gameplay::items::Item;
 use crate::gameplay::lobby::{LobbyState, MySlot};
@@ -210,6 +211,7 @@ fn welcome_joiners(
     score: Res<Scoreboard>,
     round: Res<Round>,
     arena: Res<Arena>,
+    scheme: Res<SchemeData>,
     players: Query<&Player>,
     bombs: Query<(Entity, &Bomb)>,
     items: Query<(Entity, &Item)>,
@@ -220,7 +222,14 @@ fn welcome_joiners(
             ServerMessage::Lobby(info.clone()),
         ];
         if *state.get() == AppState::Match {
-            msgs.push(round_start(round.0, &arena, &players, &bombs, &items));
+            msgs.push(round_start(
+                round.0,
+                &scheme.theme,
+                &arena,
+                &players,
+                &bombs,
+                &items,
+            ));
             msgs.push(ServerMessage::Score(score.clone()));
         }
         for msg in msgs {
@@ -327,6 +336,7 @@ fn net_item(e: Entity, i: &Item) -> NetItem {
 /// Full world state: sent on every round start and to late joiners.
 fn round_start(
     round: u32,
+    theme: &str,
     arena: &Arena,
     players: &Query<&Player>,
     bombs: &Query<(Entity, &Bomb)>,
@@ -334,6 +344,7 @@ fn round_start(
 ) -> ServerMessage {
     ServerMessage::RoundStart {
         round,
+        theme: theme.to_string(),
         tiles: arena.tiles.iter().flatten().copied().collect(),
         items: items.iter().map(|(e, i)| net_item(e, i)).collect(),
         bombs: bombs
@@ -365,6 +376,7 @@ fn broadcast(
     mut rep: ResMut<Replication>,
     round: Res<Round>,
     arena: Res<Arena>,
+    scheme: Res<SchemeData>,
     score: Res<Scoreboard>,
     round_state: Res<RoundState>,
     mut sfx: ResMut<SfxQueue>,
@@ -374,11 +386,19 @@ fn broadcast(
     bombs: Query<(Entity, &Bomb)>,
     items: Query<(Entity, &Item)>,
     new_flames: Query<&Flame, Added<Flame>>,
+    dogs: Query<&Dog>,
 ) {
     let mut events = Vec::new();
 
     if round.is_changed() {
-        events.push(round_start(round.0, &arena, &player_ids, &bombs, &items));
+        events.push(round_start(
+            round.0,
+            &scheme.theme,
+            &arena,
+            &player_ids,
+            &bombs,
+            &items,
+        ));
     } else {
         for (e, b) in &bombs {
             if !rep.bombs.contains(&e.to_bits()) {
@@ -447,6 +467,7 @@ fn broadcast(
                 facing: p.facing,
                 alive: !dead,
                 diseases: p.diseases.mask(),
+                stunned: p.stunned(),
             })
             .collect(),
         bombs: bombs
@@ -457,6 +478,16 @@ fn broadcast(
                 fuse: b.fuse,
                 age: b.age,
                 motion: to_net_motion(b.motion),
+            })
+            .collect(),
+        dogs: dogs
+            .iter()
+            .map(|d| NetDog {
+                id: d.id,
+                pos: net_pos(d.pos),
+                facing: d.facing,
+                alive: d.alive,
+                biting: d.bite > 0.0,
             })
             .collect(),
     });

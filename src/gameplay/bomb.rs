@@ -211,6 +211,9 @@ pub fn player_actions(
     for (e, player, pos, mut input) in &mut players {
         let pressed = std::mem::take(&mut input.bomb);
         let action = std::mem::take(&mut input.action);
+        if player.stunned() {
+            continue;
+        }
         let cell = world_to_cell(pos.cur);
         let mut spooge = false;
 
@@ -319,7 +322,7 @@ pub fn kick_bombs(
     mut sfx: ResMut<SfxQueue>,
 ) {
     for (e, player, pos, input, passable) in &players {
-        if !player.kick || input.dir.is_none() {
+        if !player.kick || input.dir.is_none() || player.stunned() {
             continue;
         }
         let dir = player.facing;

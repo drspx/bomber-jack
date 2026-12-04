@@ -59,7 +59,14 @@ When a Soft Block is destroyed, it has a `35%` chance to spawn an item based on 
 - **Short Fuse:** Bombs detonate in `1.0` second instead of `2.0` seconds.
 - **Short Flame:** Locks explosion radius to `1` tile (ignored if player has *Golden Boy*).
 
-## 6. Win Conditions
+## 6. Dogs (Bomber Jack extension, maps with `-D` spawns)
+
+- Dogs trot tile to tile at `3.0` tiles/sec. They chase the nearest player within `5` tiles (Manhattan) who isn't recovering from a bite; otherwise they wander.
+- **Bite:** a dog within `36 px` of a player stuns them for `2.0` s (no moving, bombing or actions). The player then can't be bitten for another `1.0` s, and the dog waits `3.0` s before biting again.
+- Grounded bombs and blocks stop dogs; a dog whose next tile gets blocked turns around, so bombs on both sides pen it in.
+- Flames kill dogs (same hit box as players), and so does a Sudden Death wall landing on them. Dogs don't count toward the win.
+
+## 7. Win Conditions
 
 - Last Bomber standing wins the round.
 - If the last two players die within `0.15s` of each other, the round ends in a **Draw**.

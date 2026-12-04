@@ -43,6 +43,7 @@ impl Plugin for LobbyPlugin {
                 Update,
                 (
                     autopilot_ready,
+                    p2_join_key.run_if(|role: Res<Role>| *role == Role::Local),
                     (fill_seats, tick_countdown, publish_lobby)
                         .chain()
                         .run_if(authoritative),
@@ -60,6 +61,25 @@ pub fn fill_bots(seats: &mut Vec<Seat>, n: usize) {
     }
     while seats.len() < n {
         seats.push(Seat::Bot);
+    }
+}
+
+/// Local games: the second keyboard player takes seat 2 (replacing its bot), or gives it back.
+pub fn toggle_keyboard_p2(seats: &mut Vec<Seat>) {
+    let p2 = Seat::Human(KEY_BINDINGS[1]);
+    if let Some(i) = seats.iter().position(|&s| s == p2) {
+        seats[i] = Seat::Bot;
+    } else if seats.len() < 2 {
+        seats.push(p2);
+    } else {
+        seats[1] = p2;
+    }
+}
+
+/// P2's bomb key (Left Shift) joins or leaves; P2 never has to ready up.
+fn p2_join_key(keys: Res<ButtonInput<KeyCode>>, mut seats: ResMut<Seats>) {
+    if keys.just_pressed(KEY_BINDINGS[1].bomb) {
+        toggle_keyboard_p2(&mut seats.0);
     }
 }
 
@@ -229,6 +249,24 @@ mod tests {
         lobby.host_ready = true;
         lobby.ready.insert(5);
         assert_eq!(ready(&lobby), vec![true; 4]);
+    }
+
+    #[test]
+    fn keyboard_p2_opts_in_and_out_of_seat_two() {
+        let host = Seat::Human(KEY_BINDINGS[0]);
+        let p2 = Seat::Human(KEY_BINDINGS[1]);
+        let mut seats = vec![host, Seat::Bot, Seat::Bot];
+        toggle_keyboard_p2(&mut seats);
+        assert_eq!(seats, vec![host, p2, Seat::Bot]);
+        assert!(
+            roster(&seats, &LobbyState::default())[1].ready,
+            "P2 never blocks the start"
+        );
+        toggle_keyboard_p2(&mut seats);
+        assert_eq!(seats, vec![host, Seat::Bot, Seat::Bot]);
+        let mut solo = vec![host];
+        toggle_keyboard_p2(&mut solo);
+        assert_eq!(solo, vec![host, p2]);
     }
 
     #[test]

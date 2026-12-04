@@ -1,17 +1,20 @@
 #!/usr/bin/env bash
 # Regenerates the placeholder sound effects in assets/audio/ (22.05 kHz mono 16-bit WAV).
 # Every sound is synthesized from math expressions with ffmpeg's aevalsrc: no samples, no
-# ripped game audio. Usage: tools/audio/make_sfx.sh   (needs ffmpeg on PATH)
+# ripped game audio. Usage: tools/audio/make_sfx.sh [name...]   (needs ffmpeg on PATH;
+# with names, only those sounds are regenerated)
 set -euo pipefail
 export LC_ALL=C
 cd "$(dirname "$0")/../.."
 OUT=assets/audio
 mkdir -p "$OUT"
 RATE=22050
+ONLY=" $* "
 
 # make <name> <seconds> <expression> [extra audio filters]
 make() {
   local name=$1 dur=$2 expr=$3 filters=${4:-anull}
+  [[ "$ONLY" == "  " || "$ONLY" == *" $name "* ]] || return 0
   local fade_start
   fade_start=$(awk "BEGIN { print ($dur > 0.04) ? $dur - 0.03 : 0 }")
   ffmpeg -loglevel error -y \
@@ -40,3 +43,6 @@ make hurry_up 1.2 "0.35*sin(2*PI*if(lt(mod(t,0.3),0.15),880,660)*t)*(0.6+0.4*sin
 make round_win 0.9 "0.4*sin(2*PI*if(lt(t,0.15),523,if(lt(t,0.3),659,if(lt(t,0.45),784,1047)))*t)*if(lt(t,0.45),1,exp(-3*(t-0.45)))"
 make draw 0.7 "0.4*sin(2*PI*if(lt(t,0.3),440,330)*t)*if(lt(t,0.3),1,exp(-4*(t-0.3)))"
 make click 0.05 "0.5*sin(2*PI*1500*t)*exp(-80*t)"
+# Dog: two short growly barks, and a falling yelp when it's blown up.
+make bite 0.35 "0.7*sin(2*PI*(260*t+90*sin(2*PI*30*t)))*exp(-14*mod(t,0.16))*lt(t,0.3) + 0.25*$NOISE*exp(-30*mod(t,0.16))" "lowpass=f=1800"
+make yelp 0.45 "0.5*sin(2*PI*(1100*t-900*t*t))*(1-t/0.45)" "lowpass=f=3500"

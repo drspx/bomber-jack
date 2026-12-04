@@ -45,6 +45,8 @@ pub struct SoundAssets {
     pub round_win: Handle<AudioSource>,
     pub draw: Handle<AudioSource>,
     pub click: Handle<AudioSource>,
+    pub bite: Handle<AudioSource>,
+    pub yelp: Handle<AudioSource>,
 }
 
 impl FromWorld for SoundAssets {
@@ -67,6 +69,8 @@ impl FromWorld for SoundAssets {
             round_win: load("round_win"),
             draw: load("draw"),
             click: load("click"),
+            bite: load("bite"),
+            yelp: load("yelp"),
         }
     }
 }
@@ -82,6 +86,8 @@ impl SoundAssets {
             Sfx::Disease => (&self.disease, 0.7),
             Sfx::WallDrop => (&self.wall_drop, 0.7),
             Sfx::HurryUp => (&self.hurry_up, 0.9),
+            Sfx::Bite => (&self.bite, 0.8),
+            Sfx::Yelp => (&self.yelp, 0.7),
         }
     }
 }
