@@ -29,7 +29,6 @@ jobs:
       - run: cargo clippy --all-targets --no-default-features -- -D warnings
       - run: cargo test --no-default-features
 
-
   build:
     name: Build ${{ matrix.name }}
     runs-on: ${{ matrix.os }}
@@ -38,82 +37,45 @@ jobs:
       matrix:
         include:
           - name: linux-x86_64
-            os: ubuntu-latest
+            os: debian-latest
             bin: bomber-jack
-            target: ""
-          - name: linux-x86_64-musl
-            os: ubuntu-latest
-            bin: bomber-jack
-            target: x86_64-unknown-linux-musl
           - name: macos-arm64
             os: macos-latest
             bin: bomber-jack
-            target: ""
           - name: windows-x86_64
             os: windows-latest
             bin: bomber-jack.exe
-            target: ""
-
     steps:
       - uses: actions/checkout@v7.0.1
-
       - uses: dtolnay/rust-toolchain@stable
-        with:
-          targets: ${{ matrix.target }}
-
       - uses: Swatinem/rust-cache@v2.9.3
         with:
           key: ${{ matrix.name }}
-
       - name: Install Linux dependencies
         if: runner.os == 'Linux'
         run: sudo apt-get update && sudo apt-get install -y --no-install-recommends pkg-config libasound2-dev libudev-dev libwayland-dev libxkbcommon-dev
-
-      - name: Install musl toolchain
-        if: matrix.target == 'x86_64-unknown-linux-musl'
-        uses: mlugg/setup-zig@v2
-        with:
-          version: '0.14.1'
-
-      - name: Install cargo-zigbuild
-        if: matrix.target == 'x86_64-unknown-linux-musl'
-        run: cargo install --locked cargo-zigbuild
-
       - name: Build
-        shell: bash
-        run: |
-          if [ "${{ matrix.target }}" = "x86_64-unknown-linux-musl" ]; then
-            PKG_CONFIG_ALLOW_CROSS=1 cargo zigbuild \
-              --release \
-              --locked \
-              --no-default-features \
-              --target "${{ matrix.target }}"
-          else
-            cargo build \
-              --release \
-              --locked \
-              --no-default-features
-          fi
-
+        run: cargo build --release --locked --no-default-features
       - name: Package
         shell: bash
         run: |
-          dir="dist"
-          mkdir -p "$dir"
-          if [ -n "${{ matrix.target }}" ]; then
-            binary="target/${{ matrix.target }}/release/${{ matrix.bin }}"
+          dir=bomber-jack-${{ matrix.name }}
+          mkdir "$dir"
+          cp "target/release/${{ matrix.bin }}" "$dir/"
+          cp -R assets README.md LICENSE-MIT LICENSE-APACHE "$dir/"
+          rm -rf "$dir/assets/sprites/_work"
+          if [ "$RUNNER_OS" = "Windows" ]; then
+            7z a "$dir.zip" "$dir" > /dev/null
+            echo "ARCHIVE=$dir.zip" >> "$GITHUB_ENV"
           else
-            binary="target/release/${{ matrix.bin }}"
+            tar czf "$dir.tar.gz" "$dir"
+            echo "ARCHIVE=$dir.tar.gz" >> "$GITHUB_ENV"
           fi
-
-          cp "$binary" "$dir/"
-
       - uses: actions/upload-artifact@v7.0.2
         with:
           name: bomber-jack-${{ matrix.name }}
-          path: dist/
+          path: ${{ env.ARCHIVE }}
           if-no-files-found: error
-
 
   release:
     name: Publish release
