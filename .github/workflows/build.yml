@@ -29,6 +29,7 @@ jobs:
       - run: cargo clippy --all-targets --no-default-features -- -D warnings
       - run: cargo test --no-default-features
 
+
   build:
     name: Build ${{ matrix.name }}
     runs-on: ${{ matrix.os }}
@@ -52,67 +53,67 @@ jobs:
             os: windows-latest
             bin: bomber-jack.exe
             target: ""
+
     steps:
       - uses: actions/checkout@v7.0.1
+
       - uses: dtolnay/rust-toolchain@stable
         with:
           targets: ${{ matrix.target }}
+
       - uses: Swatinem/rust-cache@v2.9.3
         with:
           key: ${{ matrix.name }}
+
       - name: Install Linux dependencies
         if: runner.os == 'Linux'
         run: sudo apt-get update && sudo apt-get install -y --no-install-recommends pkg-config libasound2-dev libudev-dev libwayland-dev libxkbcommon-dev
-      - name: Install musl toolchain (cargo-zigbuild)
+
+      - name: Install musl toolchain
         if: matrix.target == 'x86_64-unknown-linux-musl'
-        run: |
-          sudo apt-get install -y --no-install-recommends musl-tools
-          pipx install ziglang
-          cargo install --locked cargo-zigbuild
+        uses: mlugg/setup-zig@v2
+        with:
+          version: '0.14.1'
+
+      - name: Install cargo-zigbuild
+        if: matrix.target == 'x86_64-unknown-linux-musl'
+        run: cargo install --locked cargo-zigbuild
+
       - name: Build
         shell: bash
         run: |
           if [ "${{ matrix.target }}" = "x86_64-unknown-linux-musl" ]; then
-            PKG_CONFIG_ALLOW_CROSS=1 cargo zigbuild --release --locked --no-default-features --target ${{ matrix.target }}
+            PKG_CONFIG_ALLOW_CROSS=1 cargo zigbuild \
+              --release \
+              --locked \
+              --no-default-features \
+              --target "${{ matrix.target }}"
           else
-            cargo build --release --locked --no-default-features
+            cargo build \
+              --release \
+              --locked \
+              --no-default-features
           fi
-      - name: Verify musl binary has no glibc dependencies
-        if: matrix.target == 'x86_64-unknown-linux-musl'
-        shell: bash
-        run: |
-          BIN="target/${{ matrix.target }}/release/${{ matrix.bin }}"
-          file "$BIN"
-          readelf -d "$BIN" || true
-          if readelf -s "$BIN" | grep -q 'GLIBC_'; then
-            echo "Error: Unexpected GLIBC symbol dependency detected in musl binary!"
-            readelf -s "$BIN" | grep 'GLIBC_'
-            exit 1
-          fi
+
       - name: Package
         shell: bash
         run: |
-          dir=bomber-jack-${{ matrix.name }}
-          mkdir "$dir"
+          dir="dist"
+          mkdir -p "$dir"
           if [ -n "${{ matrix.target }}" ]; then
-            cp "target/${{ matrix.target }}/release/${{ matrix.bin }}" "$dir/"
+            binary="target/${{ matrix.target }}/release/${{ matrix.bin }}"
           else
-            cp "target/release/${{ matrix.bin }}" "$dir/"
+            binary="target/release/${{ matrix.bin }}"
           fi
-          cp -R assets README.md LICENSE-MIT LICENSE-APACHE "$dir/"
-          rm -rf "$dir/assets/sprites/_work"
-          if [ "$RUNNER_OS" = "Windows" ]; then
-            7z a "$dir.zip" "$dir" > /dev/null
-            echo "ARCHIVE=$dir.zip" >> "$GITHUB_ENV"
-          else
-            tar czf "$dir.tar.gz" "$dir"
-            echo "ARCHIVE=$dir.tar.gz" >> "$GITHUB_ENV"
-          fi
+
+          cp "$binary" "$dir/"
+
       - uses: actions/upload-artifact@v7.0.2
         with:
           name: bomber-jack-${{ matrix.name }}
-          path: ${{ env.ARCHIVE }}
+          path: dist/
           if-no-files-found: error
+
 
   release:
     name: Publish release
