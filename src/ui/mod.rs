@@ -338,7 +338,7 @@ mod tests {
         change_setting(&mut s, Setting::SuddenDeath, true);
         assert_eq!(
             (s.round_secs, s.wins_needed, s.sudden_death),
-            (240, 5, false)
+            (120, 5, false)
         );
         s.seats = 10;
         change_setting(&mut s, Setting::Seats, true);

@@ -122,6 +122,7 @@ impl Plugin for GameplayPlugin {
                     reset_round_on_key
                         .run_if(in_state(AppState::Match))
                         .run_if(authoritative),
+                    back_to_lobby_on_key,
                 ),
             )
             .add_systems(OnEnter(AppState::Match), begin_match.run_if(authoritative))
@@ -361,5 +362,11 @@ pub fn end_match(
 fn reset_round_on_key(mut commands: Commands, keys: Res<ButtonInput<KeyCode>>) {
     if keys.just_pressed(KeyCode::KeyR) {
         commands.run_system_cached(restart_round);
+    }
+}
+
+fn back_to_lobby_on_key(mut commands: Commands, keys: Res<ButtonInput<KeyCode>>) {
+    if keys.just_pressed(KeyCode::Escape) {
+        commands.set_state(AppState::Lobby);
     }
 }

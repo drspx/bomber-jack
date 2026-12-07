@@ -80,12 +80,20 @@ pub const GORILLA_PUNCH_POSE_SECS: f32 = 0.5;
 pub const GORILLA_BLOCK_LIFT: f32 = 14.0;
 pub const GORILLA_JUMP_ARC: f32 = 22.0;
 
-/// Map animals (`-D` dogs, `-L` lions, `-G` gorillas).
+/// Ghost hazard (maps with `h` spawns): a Pac-Man style ghost that kills and gobbles its prey.
+pub const GHOST_SPEED_TILES: f32 = 3.0;
+pub const GHOST_SCENT_TILES: i32 = 7;
+pub const GHOST_GOBBLE_REACH: f32 = 36.0;
+pub const GHOST_GOBBLE_SECS: f32 = 1.2;
+pub const GHOST_COOLDOWN_SECS: f32 = 3.5;
+
+/// Map animals (`-D` dogs, `-L` lions, `-G` gorillas, `h` ghosts).
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
 pub enum Species {
     Dog,
     Lion,
     Gorilla,
+    Ghost,
 }
 
 impl Species {
@@ -94,6 +102,7 @@ impl Species {
             Species::Dog => DOG_SPEED_TILES,
             Species::Lion => LION_SPEED_TILES,
             Species::Gorilla => GORILLA_SPEED_TILES,
+            Species::Ghost => GHOST_SPEED_TILES,
         }
     }
 
@@ -103,6 +112,7 @@ impl Species {
             Species::Dog => DOG_SCENT_TILES,
             Species::Lion => LION_SCENT_TILES,
             Species::Gorilla => GORILLA_SCENT_TILES,
+            Species::Ghost => GHOST_SCENT_TILES,
         }
     }
 
@@ -112,6 +122,7 @@ impl Species {
             Species::Dog => DOG_BITE_REACH,
             Species::Lion => LION_POUNCE_REACH,
             Species::Gorilla => GORILLA_PUNCH_REACH,
+            Species::Ghost => GHOST_GOBBLE_REACH,
         }
     }
 
@@ -120,6 +131,7 @@ impl Species {
             Species::Dog => DOG_BITE_COOLDOWN_SECS,
             Species::Lion => LION_COOLDOWN_SECS,
             Species::Gorilla => GORILLA_COOLDOWN_SECS,
+            Species::Ghost => GHOST_COOLDOWN_SECS,
         }
     }
 
@@ -129,12 +141,13 @@ impl Species {
             Species::Dog => DOG_BITE_POSE_SECS,
             Species::Lion => LION_EAT_SECS,
             Species::Gorilla => GORILLA_PUNCH_POSE_SECS,
+            Species::Ghost => GHOST_GOBBLE_SECS,
         }
     }
 
-    /// Lions kill; dogs and gorillas stun.
+    /// Lions and ghosts kill; dogs and gorillas stun.
     pub fn kills(self) -> bool {
-        self == Species::Lion
+        matches!(self, Species::Lion | Species::Ghost)
     }
 
     /// Gorillas walk on top of soft blocks.
@@ -145,7 +158,7 @@ impl Species {
     pub fn attack_sfx(self) -> Sfx {
         match self {
             Species::Dog => Sfx::Bite,
-            Species::Lion => Sfx::Roar,
+            Species::Lion | Species::Ghost => Sfx::Roar,
             Species::Gorilla => Sfx::Pound,
         }
     }
@@ -153,7 +166,7 @@ impl Species {
     pub fn death_sfx(self) -> Sfx {
         match self {
             Species::Dog => Sfx::Yelp,
-            Species::Lion | Species::Gorilla => Sfx::Groan,
+            Species::Lion | Species::Gorilla | Species::Ghost => Sfx::Groan,
         }
     }
 }
@@ -385,7 +398,7 @@ impl Default for MatchSettings {
     fn default() -> Self {
         Self {
             map: "classic.ron".into(),
-            round_secs: 180,
+            round_secs: 90,
             sudden_death: true,
             wins_needed: 3,
             seats: 4,

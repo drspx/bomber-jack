@@ -30,7 +30,7 @@ The bomber is an original character (a demolition worker with hard hat, headlamp
 *Indices 0..13 match the `Powerup` order in `src/gameplay/items.rs` (names in `MAPS.md`):*
 - `0`: Extra Bomb | `1`: Extended Flame | `2`: Skull (Disease) | `3`: Kick (Boot) | `4`: Skate | `5`: Punch (Boxing Glove) | `6`: Blue Hand (Grab) | `7`: Spooge (Line Bomb) | `8`: Golden Boy (Gold Flame) | `9`: Trigger (Remote) | `10`: Jelly (Blue Blob) | `11`: Super Bad Disease (Purple/Green Skull) | `12`: Random (`?`) | `13`: Jackpot (gold star, `x10`)
 
-## 5. Themed arenas: `arena_park.png`, `arena_ice.png`, `arena_lava.png`, `arena_keg.png`, `arena_track.png`, `arena_jungle.png`, `arena_gladiator.png`
+## 5. Themed arenas: `arena_park.png`, `arena_ice.png`, `arena_lava.png`, `arena_keg.png`, `arena_track.png`, `arena_jungle.png`, `arena_gladiator.png`, `arena_pacman.png`
 Same layout as `arena_classic.png` (floor, `HardBlock`, `SoftBlock`, `ExplosiveBlock`), selected per map with its `theme` field:
 - **park:** mown grass / hedge block / hay bale
 - **ice:** cracked ice / ice block / snow drift
@@ -39,13 +39,14 @@ Same layout as `arena_classic.png` (floor, `HardBlock`, `SoftBlock`, `ExplosiveB
 - **track:** asphalt with lane markings / tyre stack / orange-white striped barrier
 - **jungle:** leafy jungle soil / mossy vine-covered temple stone / rope-lashed bamboo crate
 - **gladiator:** raked arena sand / weathered travertine masonry / iron-bound supply crate
+- **pacman:** black arcade floor with a pellet / neon-blue maze wall / yellow power-pellet crate
 
 ## 6. `assets/sprites/dog_sheet.png` (256 x 384 px — 4 columns x 6 rows of 64x64 frames)
 - **Row 0:** Walk Down (front) · **Row 1:** Walk Up (back) · **Row 2:** Walk Left · **Row 3:** Walk Right
 - **Row 4:** Bite (front, mouth open)
 - **Row 5:** Death (X eyes, keeling over, fading, smoke puff)
 
-`lion_sheet.png` (golden lion with a shaggy mane) and `gorilla_sheet.png` (dark silverback) use the same layout. Row 4 is the attack: the lion chomps (jaws open/shut) and the gorilla raises both fists then slams them down. Both are drawn at 1.2x tile size in game.
+`lion_sheet.png` (golden lion with a shaggy mane) `gorilla_sheet.png` (dark silverback) and `ghost_sheet.png` (red arcade ghost; its death row is the scared-blue fade) use the same layout. Row 4 is the attack: the lion chomps (jaws open/shut) and the gorilla raises both fists then slams them down. Both are drawn at 1.2x tile size in game.
 
 ## 7. Generation Pipeline (local, Apple Silicon)
 

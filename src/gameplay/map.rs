@@ -156,10 +156,11 @@ impl FromStr for MapData {
                         }
                         MapCell::Empty
                     }
-                    'd' | 'l' | 'g' => {
+                    'd' | 'l' | 'g' | 'h' => {
                         let species = match c {
                             'd' => Species::Dog,
                             'l' => Species::Lion,
+                            'h' => Species::Ghost,
                             _ => Species::Gorilla,
                         };
                         animals.push((species, world));

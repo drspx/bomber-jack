@@ -4,7 +4,7 @@
 # grid sizes in assets/sprites/MANIFEST.md. Intermediates live in a temp dir.
 #
 # Usage: tools/sprites/placeholder_sprites.sh [out_dir] [sheet...]   (default: assets/sprites, all)
-#   sheets: arena_classic arena_park arena_ice arena_lava arena_keg arena_track arena_jungle arena_gladiator bomber_base fx_sheet items_sheet dog_sheet lion_sheet gorilla_sheet
+#   sheets: arena_classic arena_park arena_ice arena_lava arena_keg arena_track arena_jungle arena_gladiator arena_pacman bomber_base fx_sheet items_sheet dog_sheet lion_sheet gorilla_sheet ghost_sheet
 set -euo pipefail
 
 OUT_DIR=${1:-assets/sprites}
@@ -12,7 +12,7 @@ W=$(mktemp -d)
 trap 'rm -rf "$W"' EXIT
 HERE=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
 # shellcheck source=/dev/null
-for f in "$HERE"/lib.sh "$HERE"/arena_*.sh "$HERE"/bomber.sh "$HERE"/fx.sh "$HERE"/items.sh "$HERE"/dog.sh "$HERE"/lion.sh "$HERE"/gorilla.sh; do
+for f in "$HERE"/lib.sh "$HERE"/arena_*.sh "$HERE"/bomber.sh "$HERE"/fx.sh "$HERE"/items.sh "$HERE"/dog.sh "$HERE"/lion.sh "$HERE"/gorilla.sh "$HERE"/ghost.sh; do
   source "$f"
 done
 
@@ -20,10 +20,10 @@ mkdir -p "$OUT_DIR"
 shift || true
 SHEETS=("$@")
 [[ ${#SHEETS[@]} -gt 0 ]] ||
-  SHEETS=(arena_classic arena_park arena_ice arena_lava arena_keg arena_track arena_jungle arena_gladiator bomber_base fx_sheet items_sheet dog_sheet lion_sheet gorilla_sheet)
+  SHEETS=(arena_classic arena_park arena_ice arena_lava arena_keg arena_track arena_jungle arena_gladiator arena_pacman bomber_base fx_sheet items_sheet dog_sheet lion_sheet gorilla_sheet ghost_sheet)
 for f in "${SHEETS[@]}"; do
   case $f in
-    arena_classic | arena_park | arena_ice | arena_lava | arena_keg | arena_track | arena_jungle | arena_gladiator | fx_sheet | items_sheet | dog_sheet | lion_sheet | gorilla_sheet) "$f" & ;;
+    arena_classic | arena_park | arena_ice | arena_lava | arena_keg | arena_track | arena_jungle | arena_gladiator | arena_pacman | fx_sheet | items_sheet | dog_sheet | lion_sheet | gorilla_sheet | ghost_sheet) "$f" & ;;
     bomber_base) bomber_sheet & ;;
     *) echo "unknown sheet $f" >&2; exit 2 ;;
   esac
