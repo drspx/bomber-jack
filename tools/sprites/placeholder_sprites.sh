@@ -4,7 +4,7 @@
 # grid sizes in assets/sprites/MANIFEST.md. Intermediates live in a temp dir.
 #
 # Usage: tools/sprites/placeholder_sprites.sh [out_dir] [sheet...]   (default: assets/sprites, all)
-#   sheets: arena_classic arena_park arena_ice arena_lava arena_keg arena_track arena_jungle bomber_base fx_sheet items_sheet dog_sheet lion_sheet gorilla_sheet
+#   sheets: arena_classic arena_park arena_ice arena_lava arena_keg arena_track arena_jungle arena_gladiator bomber_base fx_sheet items_sheet dog_sheet lion_sheet gorilla_sheet
 set -euo pipefail
 
 OUT_DIR=${1:-assets/sprites}
@@ -20,10 +20,10 @@ mkdir -p "$OUT_DIR"
 shift || true
 SHEETS=("$@")
 [[ ${#SHEETS[@]} -gt 0 ]] ||
-  SHEETS=(arena_classic arena_park arena_ice arena_lava arena_keg arena_track arena_jungle bomber_base fx_sheet items_sheet dog_sheet lion_sheet gorilla_sheet)
+  SHEETS=(arena_classic arena_park arena_ice arena_lava arena_keg arena_track arena_jungle arena_gladiator bomber_base fx_sheet items_sheet dog_sheet lion_sheet gorilla_sheet)
 for f in "${SHEETS[@]}"; do
   case $f in
-    arena_classic | arena_park | arena_ice | arena_lava | arena_keg | arena_track | arena_jungle | fx_sheet | items_sheet | dog_sheet | lion_sheet | gorilla_sheet) "$f" & ;;
+    arena_classic | arena_park | arena_ice | arena_lava | arena_keg | arena_track | arena_jungle | arena_gladiator | fx_sheet | items_sheet | dog_sheet | lion_sheet | gorilla_sheet) "$f" & ;;
     bomber_base) bomber_sheet & ;;
     *) echo "unknown sheet $f" >&2; exit 2 ;;
   esac

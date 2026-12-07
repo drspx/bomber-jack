@@ -22,7 +22,16 @@ pub const ARENA_EXPLOSIVE: usize = 3;
 const ARENA_TILES: u32 = 4;
 
 /// Arena tilesets (`assets/sprites/arena_<theme>.png`) selected by a map's `theme`.
-pub const THEMES: [&str; 7] = ["classic", "park", "ice", "lava", "keg", "track", "jungle"];
+pub const THEMES: [&str; 8] = [
+    "classic",
+    "park",
+    "ice",
+    "lava",
+    "keg",
+    "track",
+    "jungle",
+    "gladiator",
+];
 
 /// Animal sheets (`dog_sheet.png`, `lion_sheet.png`, `gorilla_sheet.png`) share one layout.
 const ANIMAL_COLS: u32 = 4;

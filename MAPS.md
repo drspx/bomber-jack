@@ -32,7 +32,7 @@ Maps are [RON](https://github.com/ron-rs/ron) files in `assets/maps/`. Every `*.
 | Field | Required | Meaning |
 |---|---|---|
 | `name` | yes | Display name. |
-| `theme` | no (`"classic"`) | Arena tileset `assets/sprites/arena_<theme>.png`: `classic`, `park`, `ice`, `lava`, `keg`, `track`, `jungle`. |
+| `theme` | no (`"classic"`) | Arena tileset `assets/sprites/arena_<theme>.png`: `classic`, `park`, `ice`, `lava`, `keg`, `track`, `jungle`, `gladiator`. |
 | `soft_block_chance` | yes | `0.0`–`1.0`: chance that each `.` cell becomes a soft block. |
 | `explosive_chance` | no (`0.0`) | `0.0`–`1.0`: share of soft blocks that are explosive (they blow up with range 2 when destroyed, and chain). |
 | `powerups` | no | Per power-up overrides, see below. |

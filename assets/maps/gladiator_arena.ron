@@ -1,0 +1,23 @@
+// Gladiator Arena: a completely open sand pit with eight lions on the hunt.
+// No crates and no cover - every bomber enters with a golden Jackpot (ten random good power-ups).
+(
+    name: "Gladiator Arena",
+    theme: "gladiator",
+    soft_block_chance: 0.0,
+    powerups: {
+        Jackpot: (start: 1),
+    },
+    layout: [
+        "0.....4.......2",
+        "..l.........l..",
+        ".......8.......",
+        "...............",
+        "..l.........l..",
+        "6.............7",
+        "..l.........l..",
+        "...............",
+        ".......9.......",
+        "..l.........l..",
+        "3.....5.......1",
+    ],
+)
