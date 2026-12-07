@@ -22,7 +22,7 @@ pub const ARENA_EXPLOSIVE: usize = 3;
 const ARENA_TILES: u32 = 4;
 
 /// Arena tilesets (`assets/sprites/arena_<theme>.png`) selected by a map's `theme`.
-pub const THEMES: [&str; 8] = [
+pub const THEMES: [&str; 9] = [
     "classic",
     "park",
     "ice",
@@ -31,6 +31,7 @@ pub const THEMES: [&str; 8] = [
     "track",
     "jungle",
     "gladiator",
+    "pacman",
 ];
 
 /// Animal sheets (`dog_sheet.png`, `lion_sheet.png`, `gorilla_sheet.png`) share one layout.
@@ -67,7 +68,7 @@ pub struct SpriteAssets {
     pub items: Handle<Image>,
     pub items_layout: Handle<TextureAtlasLayout>,
     /// Indexed by `Species as usize`.
-    pub animals: [Handle<Image>; 3],
+    pub animals: [Handle<Image>; 4],
     pub animal_layout: Handle<TextureAtlasLayout>,
 }
 
@@ -83,8 +84,8 @@ impl FromWorld for SpriteAssets {
             server.load("sprites/fx_sheet.png"),
             server.load("sprites/items_sheet.png"),
         );
-        let animals =
-            ["dog", "lion", "gorilla"].map(|a| server.load(format!("sprites/{a}_sheet.png")));
+        let animals = ["dog", "lion", "gorilla", "ghost"]
+            .map(|a| server.load(format!("sprites/{a}_sheet.png")));
         let mut layouts = world.resource_mut::<Assets<TextureAtlasLayout>>();
         let mut grid = |frame, cols, rows| {
             layouts.add(TextureAtlasLayout::from_grid(

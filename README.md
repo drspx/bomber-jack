@@ -50,6 +50,7 @@ Pick a map in the lobby. All `.ron` files in `assets/maps/` are listed:
 - **Classic Arena**: the original pillar grid.
 - **Dog Park**: open lawn with two dogs that chase and bite (2 s stun). Block them with bombs or blow them up.
 - **Gladiator Arena**: a completely open sand pit with eight lions on the hunt; no crates and no cover. Every bomber enters with a golden Jackpot.
+- **Ghost Maze**: a Pac-Man style maze of neon corridors. Four ghosts glide around the middle and gobble anyone they catch (instant kill); bombs block them and flames destroy them.
 - **Jungle Ruins**: overgrown temple ruins with crate clusters. A lion hunts the clearing and eats anyone it catches; two gorillas climb over the crates and punch (2 s stun). Bombs and flames work on both.
 - **Frozen Lake**: ice rink with an open middle; everyone starts with Kick.
 - **Lava Forge**: tight furnace corridors; everyone starts with an extra Flame.

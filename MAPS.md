@@ -32,7 +32,7 @@ Maps are [RON](https://github.com/ron-rs/ron) files in `assets/maps/`. Every `*.
 | Field | Required | Meaning |
 |---|---|---|
 | `name` | yes | Display name. |
-| `theme` | no (`"classic"`) | Arena tileset `assets/sprites/arena_<theme>.png`: `classic`, `park`, `ice`, `lava`, `keg`, `track`, `jungle`, `gladiator`. |
+| `theme` | no (`"classic"`) | Arena tileset `assets/sprites/arena_<theme>.png`: `classic`, `park`, `ice`, `lava`, `keg`, `track`, `jungle`, `gladiator`, `pacman`. |
 | `soft_block_chance` | yes | `0.0`–`1.0`: chance that each `.` cell becomes a soft block. |
 | `explosive_chance` | no (`0.0`) | `0.0`–`1.0`: share of soft blocks that are explosive (they blow up with range 2 when destroyed, and chain). |
 | `powerups` | no | Per power-up overrides, see below. |
@@ -49,7 +49,7 @@ The arena is the layout plus a ring of hard walls around it, so a 15×11 layout 
 | `:` | Soft block, always |
 | `_` | Empty floor |
 | `0`–`9` | Player spawn (by player id) |
-| `d` / `l` / `g` | Dog / lion / gorilla spawn (see `GAME_RULES.md` §6) |
+| `d` / `l` / `g` / `h` | Dog / lion / gorilla / ghost spawn (see `GAME_RULES.md` §6) |
 
 Player spawns must be numbered from `0` without gaps; players beyond the map's spawn count sit the round out, so ship all ten. Spawns and their four neighbours are always cleared to floor (unless they're hard blocks), so nobody starts boxed in.
 

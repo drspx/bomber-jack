@@ -2,6 +2,7 @@
 result
 .env
 .direnv/
+.idea/
 
 # Sprite generation intermediates
 assets/sprites/_work/

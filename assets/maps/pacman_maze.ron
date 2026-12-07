@@ -1,0 +1,24 @@
+// Ghost Maze: a Pac-Man style maze with four ghosts penned in a small house in the middle
+// Ghosts gobble anyone they catch (instant kill). The house has a door at the top and bottom. Bombs block
+// their path and flames destroy them, so trap one between two bombs or run for the side tunnels.
+(
+    name: "Ghost Maze",
+    theme: "pacman",
+    soft_block_chance: 0.3,
+    powerups: {
+        Skate: (start: 1),
+    },
+    layout: [
+        "0.##.#.4...##.2",
+        ".8.#...#.#...9.",
+        ".#...#...##..#.",
+        "##.#_##_##_#.##",
+        "6#.#_#h_h#_#...",
+        ".#.._#hhh#_..#.",
+        "...#_##_##_#.#7",
+        "##.#_______#.##",
+        "...#.#...#.#...",
+        ".#...##.##...#.",
+        "3.##.#.1.#.##.5",
+    ],
+)
