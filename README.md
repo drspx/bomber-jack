@@ -47,14 +47,14 @@ The menu and lobby are fully keyboard-driven: Up/Down move the highlighted item,
 
 Pick a map in the lobby. All `.ron` files in `assets/maps/` are listed:
 
-- **Classic Arena**: the original pillar grid.
+- **Classic Arena**: the original hard-block grid.
 - **Dog Park**: open lawn with two dogs that chase and bite (2 s stun). Block them with bombs or blow them up.
-- **Gladiator Arena**: a completely open sand pit with eight lions on the hunt; no crates and no cover. Every bomber enters with a golden Jackpot.
+- **Gladiator Arena**: a completely open sand pit with eight lions on the hunt; no soft blocks and no cover. Every bomber enters with a golden Jackpot.
 - **Ghost Maze**: a Pac-Man style maze of neon corridors. Four ghosts glide around the middle and gobble anyone they catch (instant kill); bombs block them and flames destroy them.
-- **Jungle Ruins**: overgrown temple ruins with crate clusters. A lion hunts the clearing and eats anyone it catches; two gorillas climb over the crates and punch (2 s stun). Bombs and flames work on both.
+- **Jungle Ruins**: overgrown temple ruins with soft-block clusters. A lion hunts the clearing and eats anyone it catches; two gorillas climb over the soft blocks and punch (2 s stun). Bombs and flames work on both.
 - **Frozen Lake**: ice rink with an open middle; everyone starts with Kick.
 - **Lava Forge**: tight furnace corridors; everyone starts with an extra Flame.
-- **Powder Keg**: gunpowder warehouse packed with kegs; about a third are red TNT kegs. They blow up with range 2 when hit and can chain.
+- **Powder Keg**: gunpowder warehouse packed with soft blocks; about a third are explosive blocks. They blow up with range 2 when hit and can chain.
 - **Speedway**: race track with long open straights; everyone starts with 3 Skates.
 
 To make your own, copy one and see [`MAPS.md`](MAPS.md) for the format.
@@ -69,7 +69,7 @@ cargo fmt --check
 
 CI (`.github/workflows/build.yml`) runs these checks and builds all three platforms. Pushing a `v*` tag publishes a GitHub release with the archives.
 
-See [`INIT.md`](INIT.md) for the code map, then [`ARCHITECTURE.md`](ARCHITECTURE.md), [`GAME_RULES.md`](GAME_RULES.md) and [`MAPS.md`](MAPS.md) for the design specs.
+See [`ARCHITECTURE.md`](ARCHITECTURE.md) for the code map, [`GAME_RULES.md`](GAME_RULES.md) and [`MAPS.md`](MAPS.md) for the design specs, [`GLOSSARY.md`](GLOSSARY.md) for the domain terms and [`TODO.md`](TODO.md) for known gaps. AI agents start at [`AGENTS.md`](AGENTS.md).
 
 ## License
 
