@@ -64,6 +64,14 @@ pub enum AppState {
     Match,
 }
 
+#[derive(SubStates, Default, Debug, Clone, Copy, PartialEq, Eq, Hash)]
+#[source(AppState = AppState::Match)]
+pub enum MatchPhase {
+    #[default]
+    Running,
+    Paused,
+}
+
 /// What this window is. Local and Host run the simulation; a Client only mirrors the server.
 #[derive(Resource, Default, Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Role {
@@ -91,6 +99,7 @@ impl Plugin for GameplayPlugin {
     fn build(&self, app: &mut App) {
         app.insert_resource(Time::<Fixed>::from_hz(FIXED_HZ))
             .init_state::<AppState>()
+            .add_sub_state::<MatchPhase>()
             .insert_resource(load_map(&MatchSettings::default().map))
             .init_resource::<Arena>()
             .init_resource::<SpriteAssets>()
@@ -105,6 +114,7 @@ impl Plugin for GameplayPlugin {
                 FixedUpdate,
                 SimSet
                     .run_if(in_state(AppState::Match))
+                    .run_if(in_state(MatchPhase::Running))
                     .run_if(authoritative),
             )
             .add_systems(Startup, setup_camera)
@@ -122,7 +132,9 @@ impl Plugin for GameplayPlugin {
                     reset_round_on_key
                         .run_if(in_state(AppState::Match))
                         .run_if(authoritative),
-                    back_to_lobby_on_key,
+                    in_game_pause_menu_on_key
+                        .run_if(in_state(AppState::Match))
+                        .run_if(authoritative),
                 ),
             )
             .add_systems(OnEnter(AppState::Match), begin_match.run_if(authoritative))
@@ -365,8 +377,15 @@ fn reset_round_on_key(mut commands: Commands, keys: Res<ButtonInput<KeyCode>>) {
     }
 }
 
-fn back_to_lobby_on_key(mut commands: Commands, keys: Res<ButtonInput<KeyCode>>) {
+fn in_game_pause_menu_on_key(
+    keys: Res<ButtonInput<KeyCode>>,
+    current_state: Res<State<MatchPhase>>,
+    mut next_state: ResMut<NextState<MatchPhase>>,
+) {
     if keys.just_pressed(KeyCode::Escape) {
-        commands.set_state(AppState::Lobby);
+        match current_state.get() {
+            MatchPhase::Running => next_state.set(MatchPhase::Paused),
+            MatchPhase::Paused => next_state.set(MatchPhase::Running),
+        }
     }
 }

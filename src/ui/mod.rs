@@ -5,13 +5,14 @@
 pub mod hud;
 pub mod lobby;
 pub mod menu;
+pub mod pause;
 
 use bevy::audio::{GlobalVolume, Volume};
 use bevy::prelude::*;
 
 use crate::gameplay::audio::{SoundAssets, play};
 use crate::gameplay::lobby::{ToggleReady, cycle, list_maps};
-use crate::gameplay::{AppState, Role};
+use crate::gameplay::{AppState, MatchPhase, Role};
 use crate::network::{self, MenuStatus, client, server};
 use crate::shared::*;
 
@@ -56,6 +57,7 @@ pub enum UiAction {
     Leave,
     Change(Setting),
     ChangeBack(Setting),
+    Resume,
 }
 
 /// Keyboard focus, named by the focused item's `id` so it survives screen rebuilds.
@@ -79,13 +81,19 @@ impl Plugin for UiPlugin {
             .add_systems(OnEnter(AppState::Lobby), focus_on(UiAction::ToggleReady))
             .add_systems(
                 Update,
-                (keyboard_nav, highlight_focus)
-                    .chain()
-                    .run_if(|s: Res<State<AppState>>| {
-                        matches!(s.get(), AppState::Menu | AppState::Lobby)
-                    }),
+                (keyboard_nav, highlight_focus).chain().run_if(
+                    |app: Option<Res<State<AppState>>>, phase: Option<Res<State<MatchPhase>>>| {
+                        app.is_some_and(|s| matches!(s.get(), AppState::Menu | AppState::Lobby))
+                            || phase.is_some_and(|s| matches!(s.get(), MatchPhase::Paused))
+                    },
+                ),
             )
-            .add_plugins((menu::MenuPlugin, lobby::LobbyUiPlugin, hud::HudPlugin));
+            .add_plugins((
+                menu::MenuPlugin,
+                lobby::LobbyUiPlugin,
+                hud::HudPlugin,
+                pause::PausePlugin,
+            ));
     }
 }
 
@@ -146,7 +154,7 @@ pub fn button(
 }
 
 /// Full-window root that disappears when leaving `state`.
-pub fn screen_root(state: AppState) -> impl Bundle {
+pub fn screen_root<S: States>(state: S) -> impl Bundle {
     (
         Node {
             width: Val::Percent(100.0),
@@ -300,6 +308,10 @@ fn handle_action(
                 let forward = matches!(*action, UiAction::Change(_));
                 change_setting(&mut settings, setting, forward);
             }
+            Ok(())
+        }
+        UiAction::Resume => {
+            commands.set_state(MatchPhase::Running);
             Ok(())
         }
     };
