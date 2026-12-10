@@ -25,6 +25,7 @@ fn build_menu(mut commands: Commands) {
         .with_children(|root| {
             {
                 button(root, "Resume", UiAction::Resume, true);
+                button(root, "Restart round", UiAction::RestartRound, true);
                 button(root, "Sound on/off", UiAction::ToggleSound, true);
                 button(root, "Quit", UiAction::Leave, true);
             };

@@ -129,9 +129,6 @@ impl Plugin for GameplayPlugin {
                     sprites::animate_flames,
                     animal::animate_animals,
                     round::animate_walls,
-                    reset_round_on_key
-                        .run_if(in_state(AppState::Match))
-                        .run_if(authoritative),
                     in_game_pause_menu_on_key
                         .run_if(in_state(AppState::Match))
                         .run_if(authoritative),
@@ -369,12 +366,6 @@ pub fn end_match(
         commands.entity(e).despawn();
     }
     *state = RoundState::default();
-}
-
-fn reset_round_on_key(mut commands: Commands, keys: Res<ButtonInput<KeyCode>>) {
-    if keys.just_pressed(KeyCode::KeyR) {
-        commands.run_system_cached(restart_round);
-    }
 }
 
 fn in_game_pause_menu_on_key(
