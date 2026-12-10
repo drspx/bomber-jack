@@ -5,6 +5,7 @@ use std::collections::{HashMap, HashSet, VecDeque};
 
 use bevy::prelude::*;
 use rand::RngExt;
+use rand::seq::SliceRandom;
 
 use super::animal::Animal;
 use super::bomb::{Bomb, Flame};
@@ -27,11 +28,17 @@ pub(super) fn first_step(
 ) -> Option<IVec2> {
     let mut first: HashMap<IVec2, IVec2> = HashMap::from([(start, start)]);
     let mut queue = VecDeque::from([start]);
+
+    // make direction random, to create some variety.
+    let mut rng = rand::rng();
+    let mut shuffled_dirs = Dir::ALL;
+    shuffled_dirs.shuffle(&mut rng);
+
     while let Some(c) = queue.pop_front() {
         if goal(c) {
             return first.get(&c).copied();
         }
-        for d in Dir::ALL {
+        for d in shuffled_dirs {
             let n = c + d.grid_delta();
             if !first.contains_key(&n) && walkable(n) {
                 let step = if c == start { n } else { first[&c] };
