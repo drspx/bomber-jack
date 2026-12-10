@@ -17,6 +17,7 @@ impl Plugin for PausePlugin {
         .add_systems(OnEnter(MatchPhase::Paused), focus_on(UiAction::Resume));
     }
 }
+
 fn build_menu(mut commands: Commands) {
     print!("creating pause menu");
 
