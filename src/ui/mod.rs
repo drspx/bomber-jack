@@ -316,7 +316,10 @@ fn handle_action(
             Ok(())
         }
         UiAction::RestartRound => {
-            commands.run_system_cached(restart_round);
+            if *role != Role::Client {
+                commands.run_system_cached(restart_round);
+                commands.set_state(MatchPhase::Running);
+            }
             Ok(())
         }
     };
