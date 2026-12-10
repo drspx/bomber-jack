@@ -13,6 +13,7 @@ use super::grid::{Arena, propagate_explosion};
 use super::items::{Disease, Item};
 use super::player::{Dead, Player, PlayerInput, SimPos, hitbox_cells};
 use crate::shared::*;
+use rand::prelude::IndexedRandom;
 
 #[derive(Component, Default)]
 pub struct Bot {
