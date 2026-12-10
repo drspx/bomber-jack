@@ -12,7 +12,7 @@ use bevy::prelude::*;
 
 use crate::gameplay::audio::{SoundAssets, play};
 use crate::gameplay::lobby::{ToggleReady, cycle, list_maps};
-use crate::gameplay::{AppState, MatchPhase, Role};
+use crate::gameplay::{AppState, MatchPhase, Role, restart_round};
 use crate::network::{self, MenuStatus, client, server};
 use crate::shared::*;
 
@@ -58,6 +58,7 @@ pub enum UiAction {
     Change(Setting),
     ChangeBack(Setting),
     Resume,
+    RestartRound,
 }
 
 /// Keyboard focus, named by the focused item's `id` so it survives screen rebuilds.
@@ -312,6 +313,13 @@ fn handle_action(
         }
         UiAction::Resume => {
             commands.set_state(MatchPhase::Running);
+            Ok(())
+        }
+        UiAction::RestartRound => {
+            if *role != Role::Client {
+                commands.run_system_cached(restart_round);
+                commands.set_state(MatchPhase::Running);
+            }
             Ok(())
         }
     };

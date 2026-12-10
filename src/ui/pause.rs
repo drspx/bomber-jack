@@ -17,6 +17,7 @@ impl Plugin for PausePlugin {
         .add_systems(OnEnter(MatchPhase::Paused), focus_on(UiAction::Resume));
     }
 }
+
 fn build_menu(mut commands: Commands) {
     print!("creating pause menu");
 
@@ -25,6 +26,7 @@ fn build_menu(mut commands: Commands) {
         .with_children(|root| {
             {
                 button(root, "Resume", UiAction::Resume, true);
+                button(root, "Restart round", UiAction::RestartRound, true);
                 button(root, "Sound on/off", UiAction::ToggleSound, true);
                 button(root, "Quit", UiAction::Leave, true);
             };
