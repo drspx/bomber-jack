@@ -29,16 +29,16 @@ pub(super) fn first_step(
     let mut first: HashMap<IVec2, IVec2> = HashMap::from([(start, start)]);
     let mut queue = VecDeque::from([start]);
 
-    // make direction random, to create some variety.
+    // Shuffle once so tie-breaking differs between decisions.
     let mut rng = rand::rng();
-    let mut shuffled_dirs = Dir::ALL;
-    shuffled_dirs.shuffle(&mut rng);
+    let mut direction_order = Dir::ALL;
+    direction_order.shuffle(&mut rng);
 
     while let Some(c) = queue.pop_front() {
         if goal(c) {
             return first.get(&c).copied();
         }
-        for d in shuffled_dirs {
+        for d in direction_order {
             let n = c + d.grid_delta();
             if !first.contains_key(&n) && walkable(n) {
                 let step = if c == start { n } else { first[&c] };
