@@ -96,6 +96,20 @@ fn first_step_with_order(
     None
 }
 
+fn first_step_outside(
+    start: IVec2,
+    walkable: impl Fn(IVec2) -> bool,
+    forbidden: impl Fn(IVec2) -> bool,
+    direction_order: [Dir; 4],
+) -> Option<IVec2> {
+    first_step_with_order(
+        start,
+        |cell| cell == start || (walkable(cell) && !forbidden(cell)),
+        |cell| cell != start && !forbidden(cell),
+        direction_order,
+    )
+}
+
 /// Direction that moves a player at `pos` (in `cell`) toward `next`, first re-centering on the
 /// lane so turns don't snag on pillar corners.
 fn steer(pos: Vec2, cell: IVec2, next: IVec2) -> Option<Dir> {
@@ -203,7 +217,7 @@ pub fn bot_think(
                             .iter()
                             .map(|f| f.cell)
                             .collect();
-                    first_step_with_order(cell, safe, |c| !blast.contains(&c), direction_order)
+                    first_step_outside(cell, safe, |c| blast.contains(&c), direction_order)
                         .is_some()
                 };
             // Center on the tile first, then drop the bomb.
@@ -295,6 +309,21 @@ mod tests {
             [Dir::Right, Dir::Up, Dir::Down, Dir::Left],
         );
         assert_eq!(step, Some(IVec2::new(0, 0)));
+    }
+
+    #[test]
+    fn bomb_escape_check_does_not_count_paths_through_its_blast() {
+        let corridor = |cell: IVec2| (0..3).contains(&cell.x) && cell.y == 0;
+        let blast = |cell: IVec2| cell.x <= 1 && cell.y == 0;
+        assert_eq!(
+            first_step_outside(
+                IVec2::ZERO,
+                corridor,
+                blast,
+                [Dir::Right, Dir::Up, Dir::Down, Dir::Left],
+            ),
+            None
+        );
     }
 
     #[test]
