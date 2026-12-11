@@ -17,43 +17,6 @@ use crate::shared::*;
 #[derive(Component, Default)]
 pub struct Bot {
     wander: Option<IVec2>,
-    wander_distance: Option<usize>,
-}
-
-fn reachable_cells(start: IVec2, walkable: impl Fn(IVec2) -> bool) -> Vec<(IVec2, usize)> {
-    let mut seen = HashSet::from([start]);
-    let mut queue = VecDeque::from([(start, 0)]);
-    let mut reachable = Vec::new();
-
-    while let Some((cell, distance)) = queue.pop_front() {
-        reachable.push((cell, distance));
-        for dir in Dir::ALL {
-            let next = cell + dir.grid_delta();
-            if seen.insert(next) && walkable(next) {
-                queue.push_back((next, distance + 1));
-            }
-        }
-    }
-    reachable
-}
-
-fn choose_wander_target(
-    start: IVec2,
-    walkable: impl Fn(IVec2) -> bool,
-    preferred_distance: usize,
-    rng: &mut impl rand::Rng,
-) -> Option<IVec2> {
-    let reachable = reachable_cells(start, walkable);
-    let distance = reachable
-        .iter()
-        .filter(|(_, distance)| *distance > 0)
-        .map(|(_, distance)| *distance)
-        .min_by_key(|distance| distance.abs_diff(preferred_distance))?;
-    let targets: Vec<IVec2> = reachable
-        .into_iter()
-        .filter_map(|(cell, d)| (d == distance).then_some(cell))
-        .collect();
-    targets.choose(rng).copied()
 }
 
 /// Breadth-first search over `walkable` cells. Returns the first step from `start` toward the
@@ -202,10 +165,11 @@ pub fn bot_think(
                 })
                 .or_else(|| {
                     if bot.wander.is_none_or(|w| w == cell) {
-                        let preferred_distance = *bot
-                            .wander_distance
-                            .get_or_insert_with(|| rng.random_range(3..=7));
-                        bot.wander = choose_wander_target(cell, safe, preferred_distance, &mut rng);
+                        let w = IVec2::new(
+                            rng.random_range(1..arena.size.x - 1),
+                            rng.random_range(1..arena.size.y - 1),
+                        );
+                        bot.wander = Some(w);
                     }
                     let target = bot.wander?;
                     let step = first_step(cell, safe, |c| c == target);
@@ -234,23 +198,6 @@ mod tests {
             first_step(IVec2::new(3, 3), walkable, |c| c == IVec2::new(3, 3)),
             Some(IVec2::new(3, 3))
         );
-    }
-
-    #[test]
-    fn wander_targets_are_reachable_and_match_preferred_distance() {
-        let open = |cell: IVec2| (0..5).contains(&cell.x) && (0..5).contains(&cell.y);
-        let start = IVec2::new(2, 2);
-        let target = choose_wander_target(start, open, 3, &mut rand::rng()).unwrap();
-        assert!(open(target));
-        assert_eq!((target - start).abs().element_sum(), 3);
-    }
-
-    #[test]
-    fn wander_target_uses_nearest_reachable_distance_when_preference_is_unavailable() {
-        let corridor = |cell: IVec2| (0..4).contains(&cell.x) && cell.y == 0;
-        let target = choose_wander_target(IVec2::ZERO, corridor, 7, &mut rand::rng()).unwrap();
-        assert!((1..4).contains(&target.x));
-        assert_eq!(target.y, 0);
     }
 
     #[test]
