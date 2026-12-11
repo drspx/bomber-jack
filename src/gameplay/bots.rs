@@ -5,7 +5,6 @@ use std::collections::{HashMap, HashSet, VecDeque};
 
 use bevy::prelude::*;
 use rand::RngExt;
-use rand::prelude::IndexedRandom;
 use rand::seq::SliceRandom;
 
 use super::animal::Animal;
@@ -14,12 +13,12 @@ use super::grid::{Arena, propagate_explosion};
 use super::items::{Disease, Item};
 use super::player::{Dead, Player, PlayerInput, SimPos, hitbox_cells};
 use crate::shared::*;
+use rand::prelude::IndexedRandom;
 
 #[derive(Component, Default)]
 pub struct Bot {
     wander: Option<IVec2>,
     wander_distance: Option<usize>,
-    direction_order: Option<[Dir; 4]>,
 }
 
 fn reachable_cells(start: IVec2, walkable: impl Fn(IVec2) -> bool) -> Vec<(IVec2, usize)> {
@@ -65,20 +64,13 @@ pub(super) fn first_step(
     walkable: impl Fn(IVec2) -> bool,
     goal: impl Fn(IVec2) -> bool,
 ) -> Option<IVec2> {
+    let mut first: HashMap<IVec2, IVec2> = HashMap::from([(start, start)]);
+    let mut queue = VecDeque::from([start]);
+
+    // Shuffle once so tie-breaking differs between decisions.
     let mut rng = rand::rng();
     let mut direction_order = Dir::ALL;
     direction_order.shuffle(&mut rng);
-    first_step_with_order(start, walkable, goal, direction_order)
-}
-
-fn first_step_with_order(
-    start: IVec2,
-    walkable: impl Fn(IVec2) -> bool,
-    goal: impl Fn(IVec2) -> bool,
-    direction_order: [Dir; 4],
-) -> Option<IVec2> {
-    let mut first: HashMap<IVec2, IVec2> = HashMap::from([(start, start)]);
-    let mut queue = VecDeque::from([start]);
 
     while let Some(c) = queue.pop_front() {
         if goal(c) {
@@ -159,11 +151,6 @@ pub fn bot_think(
                 && (c == cell || !grounded.iter().any(|&(bc, _)| bc == c))
         };
         let safe = |c: IVec2| walkable(c) && !danger.contains(&c);
-        let direction_order = *bot.direction_order.get_or_insert_with(|| {
-            let mut order = Dir::ALL;
-            order.shuffle(&mut rng);
-            order
-        });
         let enemies: Vec<IVec2> = players
             .iter()
             .filter(|&(e, _)| e != me)
@@ -177,12 +164,7 @@ pub fn bot_think(
 
         // Flames hit the whole hitbox, so any overlapped danger cell counts.
         let next = if hitbox_cells(pos.cur).any(|c| danger.contains(&c)) {
-            first_step_with_order(
-                cell,
-                safe,
-                |c| c != cell && !danger.contains(&c),
-                direction_order,
-            )
+            first_step(cell, walkable, |c| !danger.contains(&c))
         } else {
             let own: Vec<&Bomb> = bombs.iter().filter(|b| b.owner == me).collect();
             if player.trigger && own.iter().any(|b| b.cell().is_some()) {
@@ -203,31 +185,21 @@ pub fn bot_think(
                             .iter()
                             .map(|f| f.cell)
                             .collect();
-                    first_step_with_order(cell, safe, |c| !blast.contains(&c), direction_order)
-                        .is_some()
+                    first_step(cell, walkable, |c| {
+                        !danger.contains(&c) && !blast.contains(&c)
+                    })
+                    .is_some()
                 };
             // Center on the tile first, then drop the bomb.
             input.bomb |= bomb_here && centered;
             bomb_here
                 .then_some(cell)
+                .or_else(|| first_step(cell, safe, |c| item_cells.contains(&c)))
+                .or_else(|| first_step(cell, safe, |c| c != cell && next_to_soft(c)))
                 .or_else(|| {
-                    first_step_with_order(cell, safe, |c| item_cells.contains(&c), direction_order)
-                })
-                .or_else(|| {
-                    first_step_with_order(
-                        cell,
-                        safe,
-                        |c| c != cell && next_to_soft(c),
-                        direction_order,
-                    )
-                })
-                .or_else(|| {
-                    first_step_with_order(
-                        cell,
-                        safe,
-                        |c| c != cell && enemies.iter().any(|e| (*e - c).abs().element_sum() == 1),
-                        direction_order,
-                    )
+                    first_step(cell, safe, |c| {
+                        c != cell && enemies.iter().any(|e| (*e - c).abs().element_sum() == 1)
+                    })
                 })
                 .or_else(|| {
                     if bot.wander.is_none_or(|w| w == cell) {
@@ -237,7 +209,7 @@ pub fn bot_think(
                         bot.wander = choose_wander_target(cell, safe, preferred_distance, &mut rng);
                     }
                     let target = bot.wander?;
-                    let step = first_step_with_order(cell, safe, |c| c == target, direction_order);
+                    let step = first_step(cell, safe, |c| c == target);
                     if step.is_none() {
                         bot.wander = None;
                     }
@@ -263,38 +235,6 @@ mod tests {
             first_step(IVec2::new(3, 3), walkable, |c| c == IVec2::new(3, 3)),
             Some(IVec2::new(3, 3))
         );
-    }
-
-    #[test]
-    fn bfs_keeps_tie_breaking_stable_with_a_fixed_direction_order() {
-        let open = |cell: IVec2| (0..5).contains(&cell.x) && (0..5).contains(&cell.y);
-        let order = [Dir::Right, Dir::Up, Dir::Left, Dir::Down];
-        let start = IVec2::new(2, 2);
-        let goal = IVec2::new(3, 3);
-        assert_eq!(
-            first_step_with_order(start, open, |c| c == goal, order),
-            Some(start + Dir::Right.grid_delta())
-        );
-        assert_eq!(
-            first_step_with_order(start, open, |c| c == goal, order),
-            Some(start + Dir::Right.grid_delta())
-        );
-    }
-
-    #[test]
-    fn bfs_avoids_danger_cells_while_fleeing() {
-        let safe = |cell: IVec2| {
-            (0..3).contains(&cell.x) && (0..3).contains(&cell.y) && cell != IVec2::new(1, 1)
-        };
-        let start = IVec2::new(0, 1);
-        let goal = IVec2::new(2, 1);
-        let step = first_step_with_order(
-            start,
-            safe,
-            |cell| cell != start && cell != IVec2::new(1, 1) && cell == goal,
-            [Dir::Right, Dir::Up, Dir::Down, Dir::Left],
-        );
-        assert_eq!(step, Some(IVec2::new(0, 0)));
     }
 
     #[test]
