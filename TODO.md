@@ -23,7 +23,7 @@ Known gaps and planned work. Remove an item once it's fixed.
 - Seats aren't compacted: a leaving Client frees its Seat for a Bot and the next joiner reuses the lowest free slot, so colours can shuffle between Matches.
 - No kicking players from the Lobby, and no custom names or colours (players are P1–P10).
 - No in-match menu or leave key; close the window to leave. Clients that lose the Host return to the menu (or exit if launched with `--client`).
-- The debug key `R` (restart Round, local/Host only) is still active and can interrupt a networked Round. It doesn't award points.
+- The pause-menu "Restart round" button (local/Host only) is still active and can interrupt a networked Round. It doesn't award points.
 
 ## Gameplay
 

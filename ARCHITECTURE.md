@@ -32,7 +32,7 @@ A fast-paced, up-to-10-player online party game inspired by *Atomic Bomberman* (
 │   │   ├── items.rs    # Powerup (ids = items_sheet.png indices), drops, Diseases & contagion
 │   │   ├── bots.rs     # BFS bots: flee blast zones and animals, bomb soft blocks/enemies, collect items
 │   │   ├── animal.rs   # Animals (dog/lion/gorilla/ghost): chase/wander AI, stun or kill, gorilla soft-block climbing
-│   │   ├── round.rs    # Round clock, Sudden Death spiral, draw window, best-of-N scoreboard
+│   │   ├── round.rs    # Round clock, round countdown, Sudden Death spiral, draw window, best-of-N scoreboard
 │   │   ├── lobby.rs    # Lobby seats, bot filling, ready-up & countdown, map listing
 │   │   └── audio.rs    # SfxQueue/Sfx playback & camera shake
 │   ├── network/

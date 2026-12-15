@@ -253,7 +253,7 @@ pub fn world_to_cell(pos: Vec2) -> IVec2 {
 // other `ServerMessage` on `DefaultChannel::ReliableOrdered`.
 // ---------------------------------------------------------------------------------------------
 
-pub const PROTOCOL_ID: u64 = 0xA70B_0008;
+pub const PROTOCOL_ID: u64 = 0xA70B_0009;
 pub const DEFAULT_PORT: u16 = 5000;
 
 pub type NetCell = [i8; 2];
@@ -349,6 +349,8 @@ pub struct Snapshot {
     pub tick: u32,
     /// Round clock in seconds.
     pub time_left: f32,
+    /// Seconds until the round goes live; 0 once it is live.
+    pub countdown: f32,
     pub players: Vec<NetPlayer>,
     pub bombs: Vec<NetBomb>,
     pub animals: Vec<NetAnimal>,
@@ -589,6 +591,7 @@ mod tests {
                 round: 1,
                 tick: 99,
                 time_left: 59.5,
+                countdown: 2.5,
                 players: vec![NetPlayer {
                     id: 0,
                     pos: [12.0, -7.5],

@@ -36,7 +36,8 @@ fn rebuild_hud(
     slots.sort();
     let hurry = hurry_banner(&settings, round.time_left) && score.outcome.is_none();
     let clock = format_clock(round.time_left);
-    let key = format!("{clock}|{slots:?}|{:?}|{hurry}", *score);
+    let count = round.countdown.ceil() as u8;
+    let key = format!("{clock}|{count}|{slots:?}|{:?}|{hurry}", *score);
     if *shown == key && !roots.is_empty() {
         return;
     }
@@ -114,6 +115,16 @@ fn rebuild_hud(
                     text("HURRY UP!", 72.0, BAD),
                     Node {
                         margin: UiRect::top(Val::Px(220.0)),
+                        ..default()
+                    },
+                ));
+            }
+
+            if round.countdown > 0.0 {
+                root.spawn((
+                    text(count.to_string(), 120.0, TEXT),
+                    Node {
+                        margin: UiRect::top(Val::Px(200.0)),
                         ..default()
                     },
                 ));
