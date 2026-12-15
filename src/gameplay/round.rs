@@ -26,6 +26,7 @@ pub const MATCH_OVER_SECS: f32 = 6.0;
 pub const HURRY_BANNER_SECS: f32 = 2.5;
 const WALL_FALL_SECS: f32 = 0.25;
 const WALL_FALL_HEIGHT: f32 = 160.0;
+const ROUND_COUNTDOWN_SECS: f32 = 3.0;
 
 #[derive(Serialize, Deserialize, Clone, Copy, Debug, PartialEq, Eq)]
 pub enum RoundOutcome {
@@ -149,9 +150,10 @@ impl SuddenDeath {
     }
 }
 
-/// Authoritative round bookkeeping. Clients only use `time_left` (from snapshots).
+/// Authoritative round bookkeeping. Clients only use `time_left` and `countdown` (from snapshots).
 #[derive(Resource, Default)]
 pub struct RoundState {
+    pub countdown: f32,
     pub time_left: f32,
     clock: f32,
     sudden_death: Option<SuddenDeath>,
@@ -163,9 +165,13 @@ pub struct RoundState {
 impl RoundState {
     pub fn new(round_secs: u16) -> Self {
         Self {
+            countdown: ROUND_COUNTDOWN_SECS,
             time_left: f32::from(round_secs),
             ..default()
         }
+    }
+    pub fn tick_countdown(&mut self, dt: f32) {
+        self.countdown = (self.countdown - dt).max(0.0);
     }
 }
 
@@ -489,5 +495,14 @@ mod tests {
         assert!(hurry_banner(&settings, 44.0));
         settings.sudden_death = false;
         assert!(!hurry_banner(&settings, 44.0));
+    }
+
+    #[test]
+    fn tick_countdown_goes_to_0() {
+        let mut round = RoundState::new(60);
+        for _ in 0..31 {
+            round.tick_countdown(0.1);
+        }
+        assert_eq!(round.countdown, 0.0);
     }
 }

@@ -433,6 +433,7 @@ fn broadcast(
         round: round.0,
         tick: rep.tick,
         time_left: round_state.time_left,
+        countdown: round_state.countdown,
         players: players
             .iter()
             .map(|(p, pos, dead)| NetPlayer {

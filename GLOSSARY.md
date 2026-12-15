@@ -13,6 +13,9 @@ One life of the **Arena**, from spawn until a single **Bomber** is left or a **D
 
 **Draw**:
 A **Round** with no winner: the last **Bombers** died within the 0.15 s draw window, or the clock ran out with two or more alive.
+
+**Countdown**:
+The 3 s freeze before each **Round** starts, when no **Bomber** can move or act and the round clock is stopped.
 _Avoid_: Tie
 
 **Lobby**:

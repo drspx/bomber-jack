@@ -79,3 +79,10 @@ When a Soft Block is destroyed, it has a `35%` chance to spawn an item based on 
 
 - Last Bomber standing wins the round.
 - If the last two players die within `0.15s` of each other, the round ends in a **Draw**.
+
+## 8. Round Countdown
+
+- Every Round starts with a `3.0` s countdown, including Round 1 and any Round restarted from the pause menu.
+- During the countdown players are frozen: no movement, bombs, Animals or round clock.
+- `Escape` pauses the countdown. The next `Escape` resumes it from where it stopped.
+- The countdown runs on the local game and the Host. Clients see the same number on their HUD, from the Snapshot.

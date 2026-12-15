@@ -114,6 +114,13 @@ impl Plugin for GameplayPlugin {
                 FixedUpdate,
                 SimSet
                     .run_if(in_state(AppState::Match))
+                    .run_if(round_live)
+                    .run_if(authoritative),
+            )
+            .add_systems(
+                FixedUpdate,
+                tick_countdown
+                    .run_if(in_state(AppState::Match))
                     .run_if(in_state(MatchPhase::Running))
                     .run_if(authoritative),
             )
@@ -169,6 +176,21 @@ impl Plugin for GameplayPlugin {
                     .in_set(SimSet),
             );
     }
+}
+
+fn tick_countdown(
+    mut round: ResMut<RoundState>,
+    time: Res<Time>,
+    mut inputs: Query<&mut PlayerInput>,
+) {
+    // Presses are latched until the simulation consumes them; drop any made while frozen.
+    if round.countdown > 0.0 {
+        for mut input in &mut inputs {
+            input.bomb = false;
+            input.action = false;
+        }
+    }
+    round.tick_countdown(time.delta_secs());
 }
 
 fn setup_camera(mut commands: Commands) {
@@ -323,6 +345,10 @@ fn start_round(
     score.outcome = None;
 }
 
+pub fn round_live(state: Res<RoundState>, current_state: Option<Res<State<MatchPhase>>>) -> bool {
+    current_state.is_some_and(|p| *p.get() == MatchPhase::Running) && state.countdown <= 0.0
+}
+
 /// Despawn the current round and start a fresh one.
 pub fn restart_round(
     mut commands: Commands,
@@ -378,5 +404,33 @@ fn in_game_pause_menu_on_key(
             MatchPhase::Running => next_state.set(MatchPhase::Paused),
             MatchPhase::Paused => next_state.set(MatchPhase::Running),
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use bevy::ecs::system::RunSystemOnce;
+
+    #[test]
+    fn countdown_drops_latched_presses_until_live() {
+        let mut world = World::new();
+        world.insert_resource(Time::<()>::default());
+        world.insert_resource(RoundState::new(60));
+        let e = world
+            .spawn(PlayerInput {
+                dir: None,
+                bomb: true,
+                action: true,
+            })
+            .id();
+        world.run_system_once(tick_countdown).unwrap();
+        let input = world.get::<PlayerInput>(e).unwrap();
+        assert!(!input.bomb && !input.action);
+
+        world.resource_mut::<RoundState>().countdown = 0.0;
+        world.get_mut::<PlayerInput>(e).unwrap().bomb = true;
+        world.run_system_once(tick_countdown).unwrap();
+        assert!(world.get::<PlayerInput>(e).unwrap().bomb);
     }
 }

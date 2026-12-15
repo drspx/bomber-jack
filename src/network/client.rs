@@ -419,6 +419,7 @@ pub fn apply_snapshot(
         return;
     };
     round.time_left = snap.time_left;
+    round.countdown = snap.countdown;
     for np in &snap.players {
         let pos = vec(np.pos);
         let diseases = Diseases::from_mask(np.diseases);
@@ -540,6 +541,7 @@ mod tests {
             round,
             tick,
             time_left: 0.0,
+            countdown: 0.0,
             players,
             bombs: Vec::new(),
             animals: Vec::new(),
